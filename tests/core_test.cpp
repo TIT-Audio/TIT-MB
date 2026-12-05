@@ -34,7 +34,7 @@ int main(){ const double fs=48000;
     d.type=ExpUp; chk("exp arriba 4:1: 3 dB sobre umbral (medido +2.253)",staticGain(d,-27),2.25,1e-6);
     d.type=CompDown; d.thr=-20; d.ratio=100; d.rangeDb=6; chk("rango limita la reduccion a 6 dB",staticGain(d,0),-6.0,1e-6); }
   // 3) compresion real: tono de 1 kHz por la banda, nivel estable
-  { Engine e; e.prepare(fs); Params p; p.nBands=3; p.xover[0]=300; p.xover[1]=3000; p.slope=1; for(int k=0;k<3;++k) p.band[k].dyn.thr=20;
+  { Engine e; e.prepare(fs); Params p; p.nBands=3; p.xover[0]=300; p.xover[1]=3000; p.slope=1; for(int q=0;q<12;++q) p.xslope[q]=1; for(int k=0;k<3;++k) p.band[k].dyn.thr=20;
     p.band[1].dyn.type=CompDown; p.band[1].dyn.thr=-30; p.band[1].dyn.ratio=4; p.band[1].dyn.knee=0; p.band[1].dyn.attackPct=0; p.band[1].dyn.releasePct=0; p.band[1].dyn.rangeDb=30;
     const int N=96000; std::vector<float> L(N),R(N); const double A=std::pow(10,-18.0/20)*std::sqrt(2.0); for(int i=0;i<N;++i) L[i]=R[i]=(float)(A*std::sin(2*kPi*1000*i/fs));
     e.process(L.data(),R.data(),nullptr,nullptr,N,p); double outLev=rmsDb(L,48000,N);
@@ -43,21 +43,21 @@ int main(){ const double fs=48000;
   // 4) latencia por lookahead y alineacion seco/humedo
   { Engine e; e.prepare(fs); Params p; p.nBands=2; for(int k=0;k<2;++k) p.band[k].dyn.thr=20; p.band[0].lookaheadMs=5; chk("latencia (muestras) 5 ms",e.latencySamples(p),240,1); }
   // 5) bandas de fase lineal: la suma de las respuestas es un impulso en N/2 y cada banda tiene la magnitud esperada
-  { const int N=4096; const double xo[2]={300,3000}; auto irs=designLinearBands(fs,3,xo,1,N);
+  { const int N=4096; const double xo[2]={300,3000}; const int sl2[2]={1,1}; auto irs=designLinearBands(fs,3,xo,sl2,N);
     double worst=0; for(int n=0;n<N;++n){ double sum=0; for(int b=0;b<3;++b) sum+=irs[b][n]; double ex=(n==N/2)?1.0:0.0; worst=std::max(worst,std::fabs(sum-ex)); }
     chk("fase lineal: suma de bandas = impulso (error max)",worst,0.0,1e-4);
     // magnitud de la banda central a 1 kHz (plana) y a 300 Hz (-6 dB)
     auto mag=[&](int b,double f){ std::complex<double> a=0; for(int n=0;n<N;++n) a+=(double)irs[b][n]*std::exp(std::complex<double>(0,-2*kPi*f*n/fs)); return 20*std::log10(std::abs(a)); };
     chk("fase lineal: banda central a 1 kHz (dB)",mag(1,1000),0.0,0.1); chk("fase lineal: banda central en el crossover 300 Hz (dB)",mag(1,300),-6.02,0.3); { double m=mag(0,3000); chk("fase lineal: banda baja a 3 kHz (< -30 dB => 1 si cumple)",m<-30.0?1.0:0.0,1.0,1e-9); } }
   // 6) fase dinamica: con ganancia 1 (bandas sin accion) la salida es exactamente la entrada; con compresion el nivel baja
-  { Engine e; e.prepare(fs); Params q; q.nBands=3; q.xover[0]=300; q.xover[1]=3000; q.slope=1; q.phaseMode=2;
+  { Engine e; e.prepare(fs); Params q; q.nBands=3; q.xover[0]=300; q.xover[1]=3000; q.slope=1; for(int z=0;z<12;++z) q.xslope[z]=1; q.phaseMode=2;
     for(int k=0;k<3;++k){ q.band[k].active=true; q.band[k].bypass=false; q.band[k].dyn.thr=20; q.band[k].dyn.knee=0; q.band[k].lookaheadMs=0; }   // umbral 0 dB: nunca actua
     std::vector<float> L(48000),R(48000),L0; for(int i=0;i<48000;++i){ L[i]=R[i]=0.5f*std::sin(2*kPi*1000*i/fs)+0.3f*std::sin(2*kPi*120*i/fs); } L0=L;
     e.process(L.data(),R.data(),nullptr,nullptr,48000,q);
     double w=0; for(int i=24000;i<48000;++i) w=std::max(w,(double)std::fabs(L[i]-L0[i])); chk("fase dinamica sin accion: error max vs entrada",w,0.0,1e-4);
     chk("fase dinamica: latencia (muestras)",e.latencySamples(q),0.0,0.5); }
   // 7) audicion: con audSeg la salida es la senal de la banda elegida (el seno de 1 kHz pasa, el de 100 Hz casi no)
-  { Engine e; e.prepare(fs); Params q; q.nBands=2; q.xover[0]=500; q.slope=1; q.phaseMode=2; q.audSeg=1;
+  { Engine e; e.prepare(fs); Params q; q.nBands=2; q.xover[0]=500; q.slope=1; for(int z=0;z<12;++z) q.xslope[z]=1; q.phaseMode=2; q.audSeg=1;
     for(int k=0;k<2;++k){ q.band[k].active=true; q.band[k].bypass=false; q.band[k].dyn.thr=20; q.band[k].lookaheadMs=0; }
     int N=48000; std::vector<float> L(N),R(N); for(int i=0;i<N;++i){ L[i]=R[i]=0.5f*std::sin(2*kPi*1000*i/fs); }
     e.process(L.data(),R.data(),nullptr,nullptr,N,q); double a=0; for(int i=24000;i<N;++i) a+=L[i]*L[i]; a=std::sqrt(a/24000)*1.41421356;
@@ -65,8 +65,14 @@ int main(){ const double fs=48000;
     std::vector<float> L2(N),R2(N); for(int i=0;i<N;++i){ L2[i]=R2[i]=0.5f*std::sin(2*kPi*100*i/fs); } Engine e2; e2.prepare(fs); e2.process(L2.data(),R2.data(),nullptr,nullptr,N,q);
     double b=0; for(int i=24000;i<N;++i) b+=L2[i]*L2[i]; b=std::sqrt(b/24000)*1.41421356; chk("audicion banda alta, 100 Hz (< 0.01 => 1 si cumple)",b<0.01?1.0:0.0,1.0,1e-9); }
   // 8) enlace estereo medido en el original: L -10 dB / R -40 dB, umbral -30, rango 30, 4:1; enlace 0 -> R intacto, 50 -> R baja ~10,6 dB, 100 -> R baja ~14,9 dB
-  for(int lk : {0,50,100}){ Engine e; e.prepare(fs); Params q; q.nBands=1; q.slope=1; q.phaseMode=2; q.band[0].active=true; q.band[0].bypass=false; q.band[0].dyn.thr=-30; q.band[0].dyn.rangeDb=30; q.band[0].stereoLink=lk; q.band[0].lookaheadMs=1;
+  for(int lk : {0,50,100}){ Engine e; e.prepare(fs); Params q; q.nBands=1; q.slope=1; for(int z=0;z<12;++z) q.xslope[z]=1; q.phaseMode=2; q.band[0].active=true; q.band[0].bypass=false; q.band[0].dyn.thr=-30; q.band[0].dyn.rangeDb=30; q.band[0].stereoLink=lk; q.band[0].lookaheadMs=1;
     int N=48000*6; std::vector<float> L(N),R(N); for(int i=0;i<N;++i){ double s=std::sin(2*kPi*1000*i/fs); L[i]=0.316228*s; R[i]=0.01*s; }
     e.process(L.data(),R.data(),nullptr,nullptr,N,q); double b=0; for(int i=24000;i<N-24000;++i) b+=R[i]*R[i]; b=20*std::log10(std::sqrt(b/(N-48000))*1.41421356);
     const double ex = lk==0 ? -40.0 : (lk==50 ? -50.60 : -54.87); chk(lk==0?"enlace 0: R (dB)":(lk==50?"enlace 50: R (dB)":"enlace 100: R (dB)"),b,ex,0.6); }
+  // 9) pendientes distintas por crossover: la suma sigue plana
+  { double worst=0; for(double f: {50.,100.,150.,300.,700.,1000.,2000.,3500.,6000.,9000.,12000.}){ Engine e; e.prepare(fs); Params p; p.nBands=6; const int sl[5]={0,3,1,2,0}; for(int q=0;q<5;++q) p.xslope[q]=sl[q];
+      p.xover[0]=100; p.xover[1]=400; p.xover[2]=1500; p.xover[3]=5000; p.xover[4]=10000; for(int k=0;k<6;++k){ p.band[k].active=true; p.band[k].bypass=true; p.band[k].lookaheadMs=0; }
+      std::vector<float> L(48000),R(48000); for(int i=0;i<48000;++i) L[i]=R[i]=0.5f*std::sin(2*kPi*f*i/fs); auto L0=L; e.process(L.data(),R.data(),nullptr,nullptr,48000,p);
+      double a=0,b=0; for(int i=24000;i<48000;++i){ a+=L[i]*L[i]; b+=L0[i]*L0[i]; } worst=std::max(worst,std::fabs(10*std::log10(a/b))); }
+    chk("pendientes mixtas: suma plana (error max dB)",worst,0.0,0.05); }
   printf(fails?"HAY FALLOS\\n":"todo OK\\n"); return fails?1:0; }

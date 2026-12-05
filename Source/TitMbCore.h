@@ -51,13 +51,13 @@ struct CrossoverStage {
 // Divisor de hasta 13 segmentos, un canal
 struct Splitter {
     int nBands = 1; std::vector<CrossoverStage> st = std::vector<CrossoverStage> (kMaxBands - 1); ApSet ap[kMaxBands][kMaxBands];
-    double fs = 48000; double freq[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; int slope = 1;
+    double fs = 48000; double freq[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; int slope[kMaxBands - 1] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // pendiente de cada crossover
     void prepare (double sr) { fs = sr; redesign(); }
-    void setup (int bands, const double* f, int slopeIdx) {
-        bool ch = (bands != nBands) || (slopeIdx != slope); for (int i = 0; i < bands - 1; ++i) if (std::abs (f[i] - freq[i]) > 1e-9) ch = true;
-        nBands = bands; slope = slopeIdx; for (int i = 0; i < bands - 1; ++i) freq[i] = f[i]; if (ch) redesign();
+    void setup (int bands, const double* f, const int* slopes) {
+        bool ch = (bands != nBands); for (int i = 0; i < bands - 1; ++i) if (std::abs (f[i] - freq[i]) > 1e-9 || slopes[i] != slope[i]) ch = true;
+        nBands = bands; for (int i = 0; i < bands - 1; ++i) { freq[i] = f[i]; slope[i] = slopes[i]; } if (ch) redesign();
     }
-    void redesign() { for (int i = 0; i < nBands - 1; ++i) { const double f = std::min (freq[i], 0.45 * fs); st[(size_t) i].design (fs, f, slope); for (int sIdx = 0; sIdx < i; ++sIdx) ap[sIdx][i].design (fs, f, slope); } }
+    void redesign() { for (int i = 0; i < nBands - 1; ++i) { const double f = std::min (freq[i], 0.45 * fs); st[(size_t) i].design (fs, f, slope[i]); for (int sIdx = 0; sIdx < i; ++sIdx) ap[sIdx][i].design (fs, f, slope[i]); } }
     void reset() { for (auto& s : st) s.reset(); for (auto& r : ap) for (auto& a : r) a.reset(); }
     // out[0..nBands-1]
     inline void process (double x, double* out) {
@@ -130,7 +130,7 @@ struct BandParams {
 };
 
 struct Params {
-    int nBands = 1; double xover[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; int slope = 1;
+    int nBands = 1; double xover[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; int xslope[kMaxBands - 1] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }; int slope = 1;   // xslope = pendiente de cada crossover (0..3 = 24/48/72/96 dB/oct)
     BandParams band[kMaxBands];
     double dryWet = 100; bool autogain = false; double outGainDb = 0;
     int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR), 2 dinamica (sin latencia: entrada + suma de (ganancia-1)*banda)
@@ -169,7 +169,7 @@ public:
     void process (float* L, float* R, const float* eL, const float* eR, int n, const Params& p, const float* const* linBands = nullptr)
     {
         const int nb = std::max (1, std::min (kMaxBands, p.nBands)); const int Ltot = latencySamples (p); const int Lmax = Ltot - (p.phaseMode == 1 ? p.linDelay : 0);
-        for (int c = 0; c < 2; ++c) { sp[c].setup (nb, p.xover, p.slope); spExt[c].setup (nb, p.xover, p.slope); }
+        for (int c = 0; c < 2; ++c) { sp[c].setup (nb, p.xover, p.xslope); spExt[c].setup (nb, p.xover, p.xslope); }
         bool anySolo = false, needExt = false;
         for (int i = 0; i < nb; ++i) { anySolo |= p.band[i].solo; needExt |= (p.band[i].scSource == 1 && eL != nullptr); }
         double cA[kMaxBands], cR[kMaxBands], cR2[kMaxBands];
