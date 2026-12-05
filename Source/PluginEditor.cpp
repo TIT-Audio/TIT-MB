@@ -439,8 +439,7 @@ bool TitMbEditor::freeBar (float& xl, float& xh, float& y) const
 {   // barra del side chain libre (abajo del display): extremos = frecuencia baja y alta del filtro
     if (selected < 0 || proc.getParam (bandId (selected, "free")) < 0.5f) return false;
     const double fc = proc.getParam (bandId (selected, "freef")), q = std::max (0.1, (double) proc.getParam (bandId (selected, "freeq"))), h = std::pow (2.0, 0.5 / q);
-    xl = freqToX (std::max (20.0, fc / h)); xh = freqToX (std::min (20000.0, fc * h)); { const auto d = dispArea(); const float panelTop = d.getBottom() - (float) panel.wantedHeight() - 4.f;   // zona libre por encima del panel
-      y = d.getY() + (std::max (panelTop, d.getY() + 60.f) - d.getY()) * 0.5f; if (std::abs (y - zeroY()) < 16.f) y = zeroY() + 24.f; y = std::min (y, panelTop - 12.f); } return true;   // a media altura, sin que lo tape nada
+    xl = freqToX (std::max (20.0, fc / h)); xh = freqToX (std::min (20000.0, fc * h)); { const auto d = dispArea(); const float panelTop = d.getBottom() - (float) panel.wantedHeight() - 4.f; y = panelTop - 28.f; } return true;   // a media altura, sin que lo tape nada
 }
 
 void TitMbEditor::takeSnap()
@@ -677,8 +676,12 @@ void TitMbEditor::paint (juce::Graphics& g)
         }
     }
     { float xl, xh, fy; if (freeBar (xl, xh, fy))
-      { const auto col = bandColour (selected); g.setColour (col.withAlpha (0.35f)); g.fillRoundedRectangle (xl, fy - 4.f, xh - xl, 8.f, 4.f); g.setColour (col); g.drawLine (xl, fy, xh, fy, 2.f);
-        for (float hx : { xl, xh }) { g.fillEllipse (hx - 5.f, fy - 5.f, 10.f, 10.f); g.setColour (juce::Colours::white); g.drawEllipse (hx - 5.f, fy - 5.f, 10.f, 10.f, 1.2f); g.setColour (col); } } }
+      {   // como en Pro-MB: linea gris a lo ancho, tramo de color entre dos triangulos
+        const auto col = bandColour (selected);
+        g.setColour (juce::Colour (0xaa707078)); g.drawLine (d.getX() + 18.f, fy, d.getRight() - 40.f, fy, 1.5f);
+        g.setColour (col); g.drawLine (xl, fy, xh, fy, 3.f);
+        juce::Path l, r; l.addTriangle (xl - 12.f, fy + 8.f, xl + 3.f, fy + 8.f, xl + 3.f, fy - 8.f); r.addTriangle (xh + 12.f, fy + 8.f, xh - 3.f, fy + 8.f, xh - 3.f, fy - 8.f);
+        g.setColour (juce::Colour (0xffb8b8c0)); g.fillPath (l); g.fillPath (r); g.setColour (col.brighter (0.3f)); g.strokePath (l, juce::PathStrokeType (1.2f)); g.strokePath (r, juce::PathStrokeType (1.2f)); } }
     if (rubber && rubberMoved) { const float a = std::min (rubberX0, rubberX1), b = std::max (rubberX0, rubberX1); g.setColour (juce::Colours::white.withAlpha (0.10f)); g.fillRect (a, d.getY(), b - a, d.getHeight()); g.setColour (juce::Colours::white.withAlpha (0.45f)); g.drawRect (a, d.getY(), b - a, d.getHeight(), 1.f); }
     g.setColour (kOrange); g.drawHorizontalLine ((int) zy, d.getX(), d.getRight());
     {   // curva amarilla: respuesta total (suma de las campanas de cada banda)
