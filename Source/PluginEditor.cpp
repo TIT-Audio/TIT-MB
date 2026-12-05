@@ -184,6 +184,7 @@ juce::Rectangle<float> TitMbEditor::dispArea() const { return juce::Rectangle<fl
 float TitMbEditor::freqToX (double f) const { auto d = dispArea(); f = juce::jlimit (20.0, 20000.0, f); return d.getX() + d.getWidth() * (float) (std::log (f / 20.0) / std::log (1000.0)); }
 double TitMbEditor::xToFreq (float x) const { auto d = dispArea(); const double t = juce::jlimit (0.0, 1.0, (double) ((x - d.getX()) / d.getWidth())); return 20.0 * std::pow (1000.0, t); }
 float TitMbEditor::zeroY() const { auto d = dispArea(); return d.getY() + 0.31f * d.getHeight(); }
+float TitMbEditor::gainToYRaw (double g) const { auto d = dispArea(); return zeroY() - (float) (g / gScale) * 0.28f * d.getHeight(); }
 float TitMbEditor::gainToY (double g) const { auto d = dispArea(); const double gg = juce::jlimit (-gScale, gScale, g); return zeroY() - (float) (gg / gScale) * 0.28f * d.getHeight(); }
 float TitMbEditor::dbToY (double db) const { auto d = dispArea(); return d.getY() + d.getHeight() * (0.02f + 0.96f * (float) juce::jlimit (0.0, 1.0, -db / 100.0)); }
 std::vector<int> TitMbEditor::activeSlots() const { std::vector<int> v; for (int s = 0; s < kMaxUserBands; ++s) if (on (s)) v.push_back (s); return v; }
@@ -358,7 +359,7 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
     {
         const float cx = freqToX (std::sqrt (lo (s) * hi (s)));
         if (std::hypot (pt.x - cx, pt.y - zeroY()) < 10.f)
-        { selectBand (s); drag = MoveBand; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragRange0 = proc.getParam (bandId (s, "range")); dragStartY = (int) pt.y; return; }
+        { selectBand (s); takeSnap(); drag = MoveBand; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragRange0 = proc.getParam (bandId (s, "range")); dragStartY = (int) pt.y; return; }
     }
     for (int s : activeSlots())   // bordes (crossovers) y su pendiente
     {
@@ -368,7 +369,7 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
             if (std::abs (pt.x - freqToX (edges[k])) < 6.f)
             {
                 selectBand (s);
-                drag = k == 0 ? EdgeLo : EdgeHi; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragStartY = (int) pt.y;
+                takeSnap(); drag = k == 0 ? EdgeLo : EdgeHi; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragStartY = (int) pt.y;
                 dragSlope = std::abs (pt.y - zeroY()) < 12.f; slope0 = (int) proc.getParam (bandId (s, k == 0 ? "slo" : "shi")); slopeTipOn = dragSlope; repaint(); return;
             }
         }
@@ -398,6 +399,9 @@ double TitMbEditor::bandMag (int s, double f) const
     return m;
 }
 
+void TitMbEditor::takeSnap()
+{ for (int o = 0; o < titmb::kMaxUserBands; ++o) { snapOn[o] = proc.getParam (bandId (o, "on")) > 0.5f; snapLo[o] = lo (o); snapHi[o] = hi (o); } }
+
 void TitMbEditor::setEdgeSlope (int slot, bool hiEdge, int idx)
 {
     idx = juce::jlimit (0, 3, idx); const double f = hiEdge ? hi (slot) : lo (slot);
@@ -422,26 +426,41 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
     if (drag == RangeDrag) { applyRangeDrag (e); layoutPanel(); repaint(); return; }
     if (dragSlope && (drag == EdgeLo || drag == EdgeHi)) { setEdgeSlope (dragSlot, drag == EdgeHi, slope0 + (int) std::lround ((dragStartY - e.position.y) / 24.0)); repaint(); }
     const auto d = dispArea(); const float x = e.position.x;
-    double prevHi = 20.0, nextLo = 20000.0;
-    for (int o : activeSlots()) { if (o == dragSlot) continue; if (hi (o) <= dragLo0 + 1e-6) prevHi = std::max (prevHi, hi (o)); if (lo (o) >= dragHi0 - 1e-6) nextLo = std::min (nextLo, lo (o)); }
     const auto key = [&] (const char* n) { return bandId (dragSlot, n); };
+    auto setLoHi = [&] (int sl, double nlo, double nhi) { proc.setParam (bandId (sl, "lo"), (float) nlo); proc.setParam (bandId (sl, "hi"), (float) nhi); };
+    // vecinos inmediatos (por la posicion al empezar el arrastre): el de abajo y el de arriba
+    int below = -1, above = -1;
+    for (int o = 0; o < titmb::kMaxUserBands; ++o) if (snapOn[o] && o != dragSlot)
+    { if (snapHi[o] <= dragLo0 + 1.0 && (below < 0 || snapHi[o] > snapHi[below])) below = o; if (snapLo[o] >= dragHi0 - 1.0 && (above < 0 || snapLo[o] < snapLo[above])) above = o; }
+    const bool tchBelow = below >= 0 && snapHi[below] >= dragLo0 - 1.0, tchAbove = above >= 0 && snapLo[above] <= dragHi0 + 1.0;
     if (drag == MoveBand)
-    {
+    {   // mover la banda entera: empuja a las vecinas (los crossovers compartidos se mueven con ella) y se acorta contra 20 Hz / 20 kHz
         const double oct = (e.position.x - e.getMouseDownPosition().x) / (double) d.getWidth() * std::log2 (1000.0);
-        double f = std::pow (2.0, oct); f = juce::jlimit (prevHi / dragLo0, nextLo / dragHi0, f);
-        proc.setParam (key ("lo"), (float) (dragLo0 * f)); proc.setParam (key ("hi"), (float) (dragHi0 * f));
+        const double f = std::pow (2.0, oct);
+        const double loLim = below >= 0 ? snapLo[below] * 1.12 : 20.0, hiLim = above >= 0 ? snapHi[above] / 1.12 : 20000.0;
+        double nlo = std::max (dragLo0 * f, loLim), nhi = std::min (dragHi0 * f, hiLim);
+        if (nhi < nlo * 1.12) { if (f < 1.0) nhi = nlo * 1.12; else nlo = nhi / 1.12; }
+        setLoHi (dragSlot, nlo, nhi);
+        if (below >= 0) setLoHi (below, snapLo[below], tchBelow ? nlo : std::min (snapHi[below], nlo));
+        if (above >= 0) setLoHi (above, tchAbove ? nhi : std::max (snapLo[above], nhi), snapHi[above]);
         applyRangeDrag (e);
         layoutPanel();
     }
     else if (drag == EdgeLo)
     {
-        double f = xToFreq (x); if (std::abs (freqToX (prevHi) - x) < 10.f) f = prevHi; if (std::abs (freqToX (20.0) - x) < 6.f) f = 20.0;
-        f = std::max (prevHi, std::min (dragHi0 / 1.12, f)); proc.setParam (key ("lo"), (float) f); layoutPanel();
+        double f = xToFreq (x); if (std::abs (freqToX (20.0) - x) < 6.f) f = 20.0;
+        const double minF = below >= 0 ? (tchBelow ? snapLo[below] * 1.12 : snapHi[below]) : 20.0;
+        f = std::max (minF, std::min (dragHi0 / 1.12, f)); proc.setParam (key ("lo"), (float) f);
+        if (tchBelow) proc.setParam (bandId (below, "hi"), (float) f);
+        layoutPanel();
     }
     else if (drag == EdgeHi)
     {
-        double f = xToFreq (x); if (std::abs (freqToX (nextLo) - x) < 10.f) f = nextLo; if (std::abs (freqToX (20000.0) - x) < 6.f) f = 20000.0;
-        f = std::min (nextLo, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f); layoutPanel();
+        double f = xToFreq (x); if (std::abs (freqToX (20000.0) - x) < 6.f) f = 20000.0;
+        const double maxF = above >= 0 ? (tchAbove ? snapHi[above] / 1.12 : snapLo[above]) : 20000.0;
+        f = std::min (maxF, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f);
+        if (tchAbove) proc.setParam (bandId (above, "lo"), (float) f);
+        layoutPanel();
     }
 }
 void TitMbEditor::mouseUp (const juce::MouseEvent&) { tipText = {}; drag = NoDrag; dragSlope = false; slopeTipOn = false; hoverSlot = -1; repaint(); }
@@ -575,12 +594,12 @@ void TitMbEditor::paint (juce::Graphics& g)
                 for (int i = 0; i <= N; ++i)
                 {
                     const float x = d.getX() + d.getWidth() * (float) i / N; const double mg = bandMag (s, xToFreq (x));
-                    const float y = gainToY (20.0 * std::log10 (std::max (1e-4, 1.0 + (G - 1.0) * mg)));
+                    const float y = gainToYRaw (20.0 * std::log10 (std::max (1e-4, 1.0 + (G - 1.0) * mg)));
                     if (! any) { line.startNewSubPath (x, y); fill.startNewSubPath (x, zy); fill.lineTo (x, y); any = true; } else { line.lineTo (x, y); fill.lineTo (x, y); }
                     xb = x;
                 }
                 fill.lineTo (xb, zy); fill.closeSubPath();
-                g.setColour (col.withAlpha (fillA * a)); g.fillPath (fill); g.setColour (col.withAlpha (lineA * a)); g.strokePath (line, juce::PathStrokeType (thick));
+                g.saveState(); g.reduceClipRegion (d.toNearestInt()); g.setColour (col.withAlpha (fillA * a)); g.fillPath (fill); g.setColour (col.withAlpha (lineA * a)); g.strokePath (line, juce::PathStrokeType (thick)); g.restoreState();
             };
             const int ty = (int) proc.getParam (bandId (s, "type")); const double rg = proc.getParam (bandId (s, "range")) * ((ty == 0 || ty == 2) ? -1.0 : 1.0);
             curve (rg, sel ? 0.20f : 0.13f, sel ? 0.75f : 0.5f, 1.2f);

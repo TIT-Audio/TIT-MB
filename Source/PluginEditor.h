@@ -97,7 +97,7 @@ private:
     float grSmooth[titmb::kMaxUserBands] = {};
     float panelAnim = 0.f;
     // arrastres
-    enum Drag { NoDrag, MoveBand, EdgeLo, EdgeHi, SlopeH, RangeDrag } drag = NoDrag; int dragSlot = -1; double dragLo0 = 0, dragHi0 = 0; float dragRange0 = 0; int dragStartY = 0; bool dragUndone = false; bool dragSlope = false; int slope0 = 0; bool slopeTipOn = false; juce::String tipText; float tipX = 0.f; int hoverSlot = -1; bool hoverHi = false; int slopeTipSlot = -1; bool slopeTipHi = false; int slopeTipIdx = 0; void setEdgeSlope (int slot, bool hiEdge, int idx); void applyRangeDrag (const juce::MouseEvent& e); double bandMag (int s, double f) const;
+    enum Drag { NoDrag, MoveBand, EdgeLo, EdgeHi, SlopeH, RangeDrag } drag = NoDrag; int dragSlot = -1; double dragLo0 = 0, dragHi0 = 0; float dragRange0 = 0; int dragStartY = 0; bool dragUndone = false; bool dragSlope = false; int slope0 = 0; bool slopeTipOn = false; juce::String tipText; float tipX = 0.f; int hoverSlot = -1; bool hoverHi = false; int slopeTipSlot = -1; bool slopeTipHi = false; int slopeTipIdx = 0; void setEdgeSlope (int slot, bool hiEdge, int idx); void applyRangeDrag (const juce::MouseEvent& e); void takeSnap(); float gainToYRaw (double g) const; double snapLo[titmb::kMaxUserBands] = {}, snapHi[titmb::kMaxUserBands] = {}; bool snapOn[titmb::kMaxUserBands] = {}; double bandMag (int s, double f) const;
     // colores
     juce::Colour slotCol[titmb::kMaxUserBands]; int colMode = 0;
     struct Range { double lo = 0, hi = 0; juce::Colour c; bool valid = false; } ranges[6];
