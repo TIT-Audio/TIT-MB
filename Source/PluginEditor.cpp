@@ -426,6 +426,13 @@ void TitMbEditor::pushChain (int sl, double edge, bool touching, bool downward)
     }
 }
 
+bool TitMbEditor::freeBar (float& xl, float& xh, float& y) const
+{   // barra del side chain libre (abajo del display): extremos = frecuencia baja y alta del filtro
+    if (selected < 0 || proc.getParam (bandId (selected, "free")) < 0.5f) return false;
+    const double fc = proc.getParam (bandId (selected, "freef")), q = std::max (0.1, (double) proc.getParam (bandId (selected, "freeq"))), h = std::pow (2.0, 0.5 / q);
+    xl = freqToX (std::max (20.0, fc / h)); xh = freqToX (std::min (20000.0, fc * h)); y = dispArea().getBottom() - 16.f; return true;
+}
+
 void TitMbEditor::takeSnap()
 { for (int o = 0; o < titmb::kMaxUserBands; ++o) { snapOn[o] = proc.getParam (bandId (o, "on")) > 0.5f; snapLo[o] = lo (o); snapHi[o] = hi (o); } }
 
@@ -460,7 +467,18 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
     if (drag == NoDrag || dragSlot < 0) return;
     if (! dragUndone) { proc.pushUndo(); dragUndone = true; }
     if (drag == RangeDrag) { applyRangeDrag (e); layoutPanel(); repaint(); return; }
-    if (dragSlope && (drag == EdgeLo || drag == EdgeHi)) { setEdgeSlope (dragSlot, drag == EdgeHi, slope0 + (dragStartY - e.position.y) * 0.4); repaint(); }
+    if (dragSlope && (drag == EdgeLo || drag == EdgeHi)) { setEdgeSlope (dragSlot, drag == EdgeHi, slope0 + (dragStartY - e.position.y) * 0.4); repaint(); return; }   // al editar la pendiente no se mueve ninguna banda
+    if (drag == FreeLo || drag == FreeHi || drag == FreeMove)
+    {
+        const double h0 = std::pow (2.0, 0.5 * freeBw0); double fc = freeFc0, bw = freeBw0; const double fx = xToFreq (e.position.x);
+        if (drag == FreeMove) fc = juce::jlimit (20.0, 20000.0, freeFc0 * std::pow (2.0, (e.position.x - freeX0) / (double) dispArea().getWidth() * std::log2 (1000.0)));
+        else if (drag == FreeLo) { const double hi0 = freeFc0 * h0, lo = juce::jlimit (20.0, hi0 / 1.07, fx); fc = std::sqrt (lo * hi0); bw = std::log2 (hi0 / lo); }
+        else { const double lo0 = freeFc0 / h0, hi = juce::jlimit (lo0 * 1.07, 20000.0, fx); fc = std::sqrt (lo0 * hi); bw = std::log2 (hi / lo0); }
+        bw = juce::jlimit (0.1, 10.0, bw); proc.setParam (bandId (dragSlot, "freef"), (float) fc); proc.setParam (bandId (dragSlot, "freeq"), (float) (1.0 / bw));
+        const double h = std::pow (2.0, 0.5 * bw); const bool lowEnd = drag == FreeLo;
+        tipText = "Band " + juce::String (dragSlot + 1) + " Side Chain " + (drag == FreeMove ? "Frequency " + juce::String (fc, 1) : (lowEnd ? "Low Frequency " + juce::String (fc / h, 1) : "High Frequency " + juce::String (fc * h, 1))) + " Hz";
+        tipX = freqToX (lowEnd ? fc / h : fc * h); layoutPanel(); repaint(); return;
+    }
     const auto d = dispArea(); const float x = e.position.x;
     const auto key = [&] (const char* n) { return bandId (dragSlot, n); };
     auto setLoHi = [&] (int sl, double nlo, double nhi) { proc.setParam (bandId (sl, "lo"), (float) nlo); proc.setParam (bandId (sl, "hi"), (float) nhi); };
@@ -648,6 +666,9 @@ void TitMbEditor::paint (juce::Graphics& g)
             curve (grSmooth[s], 0.38f, 0.95f, 1.6f);
         }
     }
+    { float xl, xh, fy; if (freeBar (xl, xh, fy))
+      { const auto col = bandColour (selected); g.setColour (col.withAlpha (0.35f)); g.fillRoundedRectangle (xl, fy - 4.f, xh - xl, 8.f, 4.f); g.setColour (col); g.drawLine (xl, fy, xh, fy, 2.f);
+        for (float hx : { xl, xh }) { g.fillEllipse (hx - 5.f, fy - 5.f, 10.f, 10.f); g.setColour (juce::Colours::white); g.drawEllipse (hx - 5.f, fy - 5.f, 10.f, 10.f, 1.2f); g.setColour (col); } } }
     if (rubber && rubberMoved) { const float a = std::min (rubberX0, rubberX1), b = std::max (rubberX0, rubberX1); g.setColour (juce::Colours::white.withAlpha (0.10f)); g.fillRect (a, d.getY(), b - a, d.getHeight()); g.setColour (juce::Colours::white.withAlpha (0.45f)); g.drawRect (a, d.getY(), b - a, d.getHeight(), 1.f); }
     g.setColour (kOrange); g.drawHorizontalLine ((int) zy, d.getX(), d.getRight());
     {   // curva amarilla: respuesta total (suma de las campanas de cada banda)
