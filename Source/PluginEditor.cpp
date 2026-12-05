@@ -114,7 +114,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     setLookAndFeel (&look); setWantsKeyboardFocus (true);
     setResizable (true, true); setResizeLimits (820, 540, 2600, 1500);
     setSize (juce::jlimit (820, 2600, proc.editorWidth), juce::jlimit (540, 1500, proc.editorHeight));
-    fftMode = TitMbProcessor::settingInt ("analyzer", 0) == 1; analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
+    fftMode = TitMbProcessor::settingInt ("analyzer", 1) == 1; analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
     reloadColours(); loadBackground();
 
     auto btn = [this] (juce::TextButton& b, const juce::String& t, std::function<void()> cb) {
@@ -263,7 +263,7 @@ void TitMbEditor::showCopyMenu()
 }
 void TitMbEditor::showSettings()
 {
-    juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 1), an = TitMbProcessor::settingInt ("analyzer", 0);
+    juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 1), an = TitMbProcessor::settingInt ("analyzer", 1);
     m.addSectionHeader ("Fondo"); m.addItem (1, "v1 (clasico)", true, bgv == 1); m.addItem (2, "v2 (neon)", true, bgv == 2);
     m.addSectionHeader ("Analizador (ahora)"); m.addItem (3, "Barritas", true, ! fftMode); m.addItem (4, "FFT (curva)", true, fftMode);
     m.addSectionHeader ("Analizador (arranque)"); m.addItem (5, "Barritas", true, an == 0); m.addItem (6, "FFT (curva)", true, an == 1);
