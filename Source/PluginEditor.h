@@ -90,7 +90,7 @@ private:
     juce::Image bg;
     titmb::Spectrum specPre, specPost; double specSr = 0;
     ControlPanel panel;
-    juce::TextButton bPreset, bAB, bCopy, bUndo, bRedo, bSettings, bAnalyzer, bLook, bSlope, bAuto, bScale, bPhase;
+    juce::TextButton bPreset, bAB, bCopy, bUndo, bRedo, bSettings, bAnalyzer, bLook, bSlope, bAuto, bScale, bPhase, bOs;
     juce::Slider sWet, sOut; juce::Label lWet, lOut;
     int selected = -1; int analyzerMode = 3;   // 0 off, 1 pre, 2 post, 3 pre+post
     bool fftMode = false; double gScale = 12.0;

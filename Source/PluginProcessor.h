@@ -82,4 +82,7 @@ private:
     juce::AudioBuffer<float> linBuf; const float* linPtr[titmb::kMaxBands * 2] = {};
     int linNSeg = -1, linSlope = -1; double linXo[titmb::kMaxBands - 1] = {}; int curBlock = 512;
     void ensureLinear (const titmb::Params& p);
+    // sobremuestreo x2/x4/x8 (FIR de fase lineal, latencia informada)
+    std::unique_ptr<juce::dsp::Oversampling<float>> osMain[3], osExt[3]; int lastOs = -1;
+    juce::AudioBuffer<float> osExtBuf;
 };
