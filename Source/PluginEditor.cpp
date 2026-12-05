@@ -127,6 +127,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     btn (bSettings, "Ajustes", [this] { showSettings(); });
     btn (bAnalyzer, "", [this] { analyzerMode = (analyzerMode + 1) % 4; TitMbProcessor::setSettingInt ("analyzerView", analyzerMode); });
     btn (bLook, "Lookahead", [this] { proc.pushUndo(); proc.setParam ("lookon", proc.getParam ("lookon") > 0.5f ? 0.f : 1.f); });
+    btn (bPhase, "", [this] { proc.pushUndo(); proc.setParam ("phase", proc.getParam ("phase") > 0.5f ? 0.f : 1.f); });
     btn (bSlope, "", [this] { proc.pushUndo(); proc.setParam ("slope", (float) (((int) proc.getParam ("slope") + 1) % 4)); });
     btn (bAuto, "Autogain", [this] { proc.pushUndo(); proc.setParam ("autogain", proc.getParam ("autogain") > 0.5f ? 0.f : 1.f); });
     btn (bScale, "", [this] { static const double sc[5] = { 3, 6, 12, 24, 36 }; int i = 0; for (int k = 0; k < 5; ++k) if (sc[k] == gScale) i = k; gScale = sc[(i + 1) % 5]; });
@@ -438,6 +439,7 @@ void TitMbEditor::timerCallback()
     bAB.setButtonText (proc.currentAB() == 0 ? "A" : "B"); bUndo.setEnabled (proc.canUndo()); bRedo.setEnabled (proc.canRedo());
     bPreset.setButtonText (presetName.isNotEmpty() ? presetName : "Sin preset");
     static const char* an[4] = { "Off", "Pre", "Post", "Pre+Post" }; bAnalyzer.setButtonText (juce::String ("Analizador: ") + an[analyzerMode]);
+    bPhase.setButtonText (proc.getParam ("phase") > 0.5f ? "Fase: lineal" : "Fase: minima");
     static const char* sl[4] = { "24", "48", "72", "96" }; bSlope.setButtonText (juce::String ("Pendiente ") + sl[juce::jlimit (0, 3, (int) proc.getParam ("slope"))] + " dB/oct");
     bScale.setButtonText ("+/-" + juce::String ((int) gScale) + " dB");
     bLook.setToggleState (proc.getParam ("lookon") > 0.5f, juce::dontSendNotification); bAuto.setToggleState (proc.getParam ("autogain") > 0.5f, juce::dontSendNotification);
@@ -452,7 +454,7 @@ void TitMbEditor::resized()
     bAB.setBounds (10, 8, 36, 26); bCopy.setBounds (50, 8, 58, 26); bUndo.setBounds (114, 8, 30, 26); bRedo.setBounds (148, 8, 30, 26);
     bPreset.setBounds (w / 2 - 130, 8, 260, 26); bSettings.setBounds (w - 90, 8, 80, 26);
     const int fy = h - 32;
-    bAnalyzer.setBounds (10, fy, 150, 26); bLook.setBounds (166, fy, 90, 26); bSlope.setBounds (262, fy, 150, 26); bAuto.setBounds (418, fy, 80, 26); bScale.setBounds (504, fy, 78, 26);
+    bAnalyzer.setBounds (10, fy, 150, 26); bLook.setBounds (166, fy, 90, 26); bSlope.setBounds (262, fy, 150, 26); bAuto.setBounds (418, fy, 80, 26); bScale.setBounds (504, fy, 78, 26); bPhase.setBounds (588, fy, 110, 26);
     lWet.setBounds (w - 440, fy, 60, 26); sWet.setBounds (w - 380, fy, 170, 26); lOut.setBounds (w - 200, fy, 50, 26); sOut.setBounds (w - 150, fy, 140, 26);
     layoutPanel();
 }

@@ -1,4 +1,5 @@
 #include "../Source/TitMbCore.h"
+#include "../Source/LinearBands.h"
 #include <cstdio>
 #include <vector>
 using namespace titmb;
@@ -41,4 +42,11 @@ int main(){ const double fs=48000;
     chk("compresion 1 kHz (-15 dB pico, thr -30, 4:1): nivel de salida",outLev,-29.25,0.4); }
   // 4) latencia por lookahead y alineacion seco/humedo
   { Engine e; e.prepare(fs); Params p; p.nBands=2; for(int k=0;k<2;++k) p.band[k].dyn.thr=20; p.band[0].lookaheadMs=5; chk("latencia (muestras) 5 ms",e.latencySamples(p),240,1); }
+  // 5) bandas de fase lineal: la suma de las respuestas es un impulso en N/2 y cada banda tiene la magnitud esperada
+  { const int N=4096; const double xo[2]={300,3000}; auto irs=designLinearBands(fs,3,xo,1,N);
+    double worst=0; for(int n=0;n<N;++n){ double sum=0; for(int b=0;b<3;++b) sum+=irs[b][n]; double ex=(n==N/2)?1.0:0.0; worst=std::max(worst,std::fabs(sum-ex)); }
+    chk("fase lineal: suma de bandas = impulso (error max)",worst,0.0,1e-4);
+    // magnitud de la banda central a 1 kHz (plana) y a 300 Hz (-6 dB)
+    auto mag=[&](int b,double f){ std::complex<double> a=0; for(int n=0;n<N;++n) a+=(double)irs[b][n]*std::exp(std::complex<double>(0,-2*kPi*f*n/fs)); return 20*std::log10(std::abs(a)); };
+    chk("fase lineal: banda central a 1 kHz (dB)",mag(1,1000),0.0,0.1); chk("fase lineal: banda central en el crossover 300 Hz (dB)",mag(1,300),-6.02,0.3); { double m=mag(0,3000); chk("fase lineal: banda baja a 3 kHz (< -30 dB => 1 si cumple)",m<-30.0?1.0:0.0,1.0,1e-9); } }
   printf(fails?"HAY FALLOS\\n":"todo OK\\n"); return fails?1:0; }

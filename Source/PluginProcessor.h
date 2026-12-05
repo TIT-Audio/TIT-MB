@@ -1,6 +1,8 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
 #include "TitMbCore.h"
+#include "LinearBands.h"
 
 // Identificadores de parametros de cada banda: b1_thr, b2_ratio ...
 inline juce::String bandId (int slot, const char* name) { return "b" + juce::String (slot + 1) + "_" + name; }
@@ -74,4 +76,10 @@ private:
     std::vector<juce::ValueTree> undoStack, redoStack; juce::ValueTree abState[2]; int abIndex = 0;
     float peakIn = 0.f, peakOut = 0.f;
     juce::AudioBuffer<float> scTmp;
+    // fase lineal: una convolucion por segmento y canal (IR simetrica de kLinN muestras, retardo kLinN/2)
+    static constexpr int kLinN = 4096;
+    std::unique_ptr<juce::dsp::Convolution> linConv[titmb::kMaxBands][2];
+    juce::AudioBuffer<float> linBuf; const float* linPtr[titmb::kMaxBands * 2] = {};
+    int linNSeg = -1, linSlope = -1; double linXo[titmb::kMaxBands - 1] = {}; int curBlock = 512;
+    void ensureLinear (const titmb::Params& p);
 };

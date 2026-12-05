@@ -62,6 +62,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "freeq"), n + "Free SC Q", 0.1f, 10.f, 1.f, 0.5f);
         F (bandId (s, "look"), n + "Lookahead", 0.f, 20.f, 1.f, 1.f, 0.1f);
     }
+    C ("phase", "Phase mode", { "Minimum", "Linear" }, 0);
     C ("slope", "Crossover slope", { "24 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct" }, 0);
     F ("drywet", "Dry/Wet", 0.f, 100.f, 100.f, 1.f, 1.f);
     B ("autogain", "Autogain", settingInt ("autogain", 0) != 0);
@@ -85,10 +86,28 @@ TitMbProcessor::TitMbProcessor()
 
 void TitMbProcessor::prepareToPlay (double sr, int bs)
 {
-    sampleRate = sr; engine.prepare (sr); lastLatency = -1; scTmp.setSize (2, juce::jmax (bs, 512));
+    sampleRate = sr; engine.prepare (sr); lastLatency = -1; scTmp.setSize (2, juce::jmax (bs, 512)); curBlock = juce::jmax (bs, 512);
+    linBuf.setSize (titmb::kMaxBands * 2, curBlock); linNSeg = -1;
+    juce::dsp::ProcessSpec spec { sr, (juce::uint32) curBlock, 1 };
+    for (auto& row : linConv) for (auto& cv : row) { cv = std::make_unique<juce::dsp::Convolution>(); cv->prepare (spec); }
 }
 
 // ------------------------------------------------------------------ DSP
+void TitMbProcessor::ensureLinear (const titmb::Params& p)
+{
+    bool same = (linNSeg == p.nBands && linSlope == p.slope);
+    for (int i = 0; same && i < p.nBands - 1; ++i) same = std::abs (linXo[i] - p.xover[i]) < 1e-9;
+    if (same) return;
+    linNSeg = p.nBands; linSlope = p.slope; for (int i = 0; i < p.nBands - 1; ++i) linXo[i] = p.xover[i];
+    auto irs = titmb::designLinearBands (sampleRate, p.nBands, p.xover, p.slope, kLinN);
+    for (int k = 0; k < p.nBands; ++k)
+        for (int c = 0; c < 2; ++c)
+        {
+            juce::AudioBuffer<float> ir (1, kLinN); std::copy (irs[(size_t) k].begin(), irs[(size_t) k].end(), ir.getWritePointer (0));
+            linConv[k][c]->loadImpulseResponse (std::move (ir), sampleRate, juce::dsp::Convolution::Stereo::no, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+        }
+}
+
 int TitMbProcessor::buildEngineParams (Params& p, int* segToSlot) const
 {
     struct Slot { int s; double lo, hi; };
@@ -155,9 +174,23 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     if (ns > 0)
     {
+        const bool lin = rp ("phase")->load() > 0.5f && n <= curBlock;
+        const float* const* lb = nullptr;
+        if (lin)
+        {
+            p.phaseMode = 1; p.linDelay = kLinN / 2; ensureLinear (p);
+            for (int k = 0; k < p.nBands; ++k)
+                for (int c = 0; c < 2; ++c)
+                {
+                    float* d = linBuf.getWritePointer (2 * k + c); std::copy (c == 0 ? L : R, (c == 0 ? L : R) + n, d);
+                    float* ch[1] = { d }; juce::dsp::AudioBlock<float> blk (ch, 1, (size_t) n);
+                    juce::dsp::ProcessContextReplacing<float> ctx (blk); linConv[k][c]->process (ctx); linPtr[2 * k + c] = d;
+                }
+            lb = linPtr;
+        }
         const int lat = engine.latencySamples (p);
         if (lat != lastLatency) { lastLatency = lat; setLatencySamples (lat); }
-        engine.process (L, R, eL, eR, n, p);
+        engine.process (L, R, eL, eR, n, p, lb);
         for (int s = 0; s < kMaxUserBands; ++s) grDb[s] = 0.f;
         for (int k = 0; k < ns; ++k) if (segToSlot[k] >= 0) grDb[segToSlot[k]] = (float) engine.lastGainDb (k);
     }
