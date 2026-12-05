@@ -231,11 +231,11 @@ public:
                 }
                 else if (bp.active) { const double g = db2lin (bp.dyn.gainDb); out[0] *= g; out[1] *= g; }
                 if (!bp.active || bp.mute || (anySolo && !bp.solo)) { out[0] = out[1] = 0; }
-                if (p.phaseMode == 2) { sumL += out[0] - au[0]; sumR += out[1] - au[1]; }   // fase dinamica: solo el cambio de cada banda
+                if (p.phaseMode == 2 && ! anySolo) { sumL += out[0] - au[0]; sumR += out[1] - au[1]; }   // fase dinamica: solo el cambio de cada banda
                 else { sumL += out[0]; sumR += out[1]; }
             }
             dryDl[0].push (xl); dryDl[1].push (xr);
-            if (p.phaseMode == 2) { sumL += dryDl[0].tap (Ltot); sumR += dryDl[1].tap (Ltot); }
+            if (p.phaseMode == 2 && ! anySolo) { sumL += dryDl[0].tap (Ltot); sumR += dryDl[1].tap (Ltot); }   // con solo, se oye solo la banda (suma normal)
             const double dl = dryDl[0].tap (Ltot), dr = dryDl[1].tap (Ltot);
             double ol = sumL * wet + dl * (1 - wet), orr = sumR * wet + dr * (1 - wet);
             if (p.audSeg >= 0 && p.audSeg < nb) { ol = audL; orr = audR; }

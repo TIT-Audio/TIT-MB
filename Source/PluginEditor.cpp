@@ -179,7 +179,7 @@ juce::Colour TitMbEditor::bandColour (int s) const
 }
 
 // ---- geometria
-juce::Rectangle<float> TitMbEditor::dispArea() const { return juce::Rectangle<float> (6.f, 44.f, (float) getWidth() - 12.f, (float) getHeight() - 44.f - 36.f); }
+juce::Rectangle<float> TitMbEditor::dispArea() const { return juce::Rectangle<float> (6.f, 44.f, (float) getWidth() - 12.f, (float) getHeight() - 44.f - 66.f); }
 float TitMbEditor::freqToX (double f) const { auto d = dispArea(); f = juce::jlimit (20.0, 20000.0, f); return d.getX() + d.getWidth() * (float) (std::log (f / 20.0) / std::log (1000.0)); }
 double TitMbEditor::xToFreq (float x) const { auto d = dispArea(); const double t = juce::jlimit (0.0, 1.0, (double) ((x - d.getX()) / d.getWidth())); return 20.0 * std::pow (1000.0, t); }
 float TitMbEditor::zeroY() const { auto d = dispArea(); return d.getY() + 0.31f * d.getHeight(); }
@@ -468,9 +468,10 @@ void TitMbEditor::resized()
     const int w = getWidth(), h = getHeight();
     bAB.setBounds (10, 8, 36, 26); bCopy.setBounds (50, 8, 58, 26); bUndo.setBounds (114, 8, 30, 26); bRedo.setBounds (148, 8, 30, 26);
     bPreset.setBounds (w / 2 - 130, 8, 260, 26); bSettings.setBounds (w - 90, 8, 80, 26);
-    const int fy = h - 32;
-    bAnalyzer.setBounds (10, fy, 150, 26); bLook.setBounds (166, fy, 90, 26); bSlope.setBounds (262, fy, 150, 26); bAuto.setBounds (418, fy, 80, 26); bScale.setBounds (504, fy, 78, 26); bPhase.setBounds (588, fy, 130, 26); bOs.setBounds (724, fy, 150, 26);
-    lWet.setBounds (w - 440, fy, 60, 26); sWet.setBounds (w - 380, fy, 170, 26); lOut.setBounds (w - 200, fy, 50, 26); sOut.setBounds (w - 150, fy, 140, 26);
+    const int fy1 = h - 62, fy2 = h - 32;   // dos filas: botones arriba, Dry/Wet y Salida abajo (nada se solapa)
+    int x = 10; auto put = [&] (juce::Component& b, int wd) { b.setBounds (x, fy1, wd, 26); x += wd + 6; };
+    put (bAnalyzer, 160); put (bLook, 100); put (bSlope, 170); put (bAuto, 90); put (bScale, 90); put (bPhase, 150); put (bOs, 170);
+    lWet.setBounds (10, fy2, 70, 26); sWet.setBounds (84, fy2, 220, 26); lOut.setBounds (330, fy2, 60, 26); sOut.setBounds (394, fy2, 200, 26);
     layoutPanel();
 }
 
