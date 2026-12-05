@@ -33,7 +33,7 @@ public:
     int wantedHeight() const { return expertOn ? 290 : 214; }
     void paint (juce::Graphics&) override;
     void resized() override;
-    bool expertOn = false; std::function<void()> onLayoutChange; std::function<void()> onClose;
+    bool expertOn = false; std::function<void()> onLayoutChange; std::function<void()> onClose, onDelete;
 private:
     struct Knob { juce::Slider s; juce::Label title; };
     juce::String id (const char* n) const { return bandId (slot, n); }
@@ -43,7 +43,7 @@ private:
 
     TitMbProcessor& proc; TitMbEditor& ed; int slot = 0; MbLook look;
     juce::Slider thr, range, att, rel, gain, ratio, knee, look_, link, schp, sclp, freef, freeq;
-    juce::TextButton bCompress, bExpand, bDown, bUp, bBand, bFree, bInt, bExt, bExpert, bAudition, bClose, bPower, bSt, bL, bR, bM, bS;
+    juce::TextButton bCompress, bExpand, bDown, bUp, bBand, bFree, bInt, bExt, bExpert, bAudition, bClose, bDelete, bPower, bSt, bL, bR, bM, bS;
     juce::Label lThr, lRange, lAtt, lRel, lGain, lRatio, lKnee, lLook, lLink, lHp, lLp, lFf, lFq;
     bool updating = false;
 };

@@ -32,6 +32,7 @@ ControlPanel::ControlPanel (TitMbProcessor& p, TitMbEditor& e) : proc (p), ed (e
     setupButton (bAudition, "AUDITION", [this] { const bool on = (int) proc.getParam ("audition") == slot + 1; proc.setParam ("audition", on ? 0.f : (float) (slot + 1)); refresh(); });
     setupButton (bExpert, "EXPERT", [this] { expertOn = ! expertOn; refresh(); if (onLayoutChange) onLayoutChange(); });
     setupButton (bClose, "X", [this] { if (onClose) onClose(); });
+    setupButton (bDelete, "D", [this] { if (onDelete) onDelete(); }); bDelete.setTooltip ("Eliminar banda");
     setupButton (bPower, "ON", [this] { ed.beginEdit(); setP ("byp", proc.getParam (id ("byp")) > 0.5f ? 0.f : 1.f); });
     setupButton (bSt, "ST", [this] { ed.beginEdit(); setP ("ch", 0.f); });
     setupButton (bL, "L", [this] { ed.beginEdit(); setP ("ch", 1.f); });
@@ -90,7 +91,7 @@ void ControlPanel::paint (juce::Graphics& g)
 void ControlPanel::resized()
 {
     const int w = getWidth();
-    bPower.setBounds (8, 8, 36, 20); bClose.setBounds (w - 28, 8, 20, 20); bExpert.setBounds (w - 100, 8, 66, 20);
+    bPower.setBounds (8, 8, 36, 20); bClose.setBounds (w - 28, 8, 20, 20); bDelete.setBounds (w - 54, 8, 22, 20); bExpert.setBounds (w - 126, 8, 66, 20);
     juce::Slider* ks[5] = { &thr, &range, &att, &rel, &gain }; juce::Label* ls[5] = { &lThr, &lRange, &lAtt, &lRel, &lGain };
     for (int i = 0; i < 5; ++i) { const int x = 14 + i * 88; ls[i]->setBounds (x, 30, 84, 14); ks[i]->setBounds (x, 44, 84, 92); }
     bCompress.setBounds (470, 50, 78, 22); bExpand.setBounds (550, 50, 78, 22);
@@ -145,6 +146,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     sl (sWet, lWet, "drywet", "Dry/Wet", " %"); sl (sOut, lOut, "outgain", "Salida", " dB");
     addChildComponent (panel); panel.setVisible (false);
     panel.onClose = [this] { selectBand (-1); };
+    panel.onDelete = [this] { if (selected >= 0) deleteBand (selected); };
     panel.onLayoutChange = [this] { layoutPanel(); };
     startTimerHz (30);
 }
