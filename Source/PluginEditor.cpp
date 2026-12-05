@@ -399,6 +399,28 @@ double TitMbEditor::bandMag (int s, double f) const
     return m;
 }
 
+// Empuja la cadena de bandas pegadas hacia abajo (downward) o hacia arriba a partir de un borde en 'edge' (siempre con respecto a las posiciones al empezar el arrastre).
+void TitMbEditor::pushChain (int sl, double edge, bool touching, bool downward)
+{
+    double p = edge;
+    while (sl >= 0)
+    {
+        double nlo = snapLo[sl], nhi = snapHi[sl];
+        if (downward) { nhi = touching ? p : std::min (snapHi[sl], p); if (! touching && snapHi[sl] <= p) break; nlo = std::min (snapLo[sl], nhi / 1.12); }
+        else          { nlo = touching ? p : std::max (snapLo[sl], p); if (! touching && snapLo[sl] >= p) break; nhi = std::max (snapHi[sl], nlo * 1.12); }
+        proc.setParam (bandId (sl, "lo"), (float) nlo); proc.setParam (bandId (sl, "hi"), (float) nhi);
+        int nb = -1;
+        for (int o = 0; o < titmb::kMaxUserBands; ++o) if (snapOn[o] && o != sl)
+        {
+            if (downward && snapHi[o] <= snapLo[sl] + 1.0 && (nb < 0 || snapHi[o] > snapHi[nb])) nb = o;
+            if (! downward && snapLo[o] >= snapHi[sl] - 1.0 && (nb < 0 || snapLo[o] < snapLo[nb])) nb = o;
+        }
+        if (nb < 0) break;
+        touching = downward ? snapHi[nb] >= snapLo[sl] - 1.0 : snapLo[nb] <= snapHi[sl] + 1.0;
+        p = downward ? nlo : nhi; sl = nb;
+    }
+}
+
 void TitMbEditor::takeSnap()
 { for (int o = 0; o < titmb::kMaxUserBands; ++o) { snapOn[o] = proc.getParam (bandId (o, "on")) > 0.5f; snapLo[o] = lo (o); snapHi[o] = hi (o); } }
 
@@ -433,33 +455,36 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
     for (int o = 0; o < titmb::kMaxUserBands; ++o) if (snapOn[o] && o != dragSlot)
     { if (snapHi[o] <= dragLo0 + 1.0 && (below < 0 || snapHi[o] > snapHi[below])) below = o; if (snapLo[o] >= dragHi0 - 1.0 && (above < 0 || snapLo[o] < snapLo[above])) above = o; }
     const bool tchBelow = below >= 0 && snapHi[below] >= dragLo0 - 1.0, tchAbove = above >= 0 && snapLo[above] <= dragHi0 + 1.0;
+    // cuantas bandas hay encadenadas (pegadas) por debajo y por encima: fijan hasta donde se puede empujar
+    int nDown = 0, nUp = 0;
+    { int sl = below; bool t = tchBelow; while (sl >= 0 && t) { ++nDown; int nb = -1; for (int o = 0; o < titmb::kMaxUserBands; ++o) if (snapOn[o] && o != sl && snapHi[o] <= snapLo[sl] + 1.0 && (nb < 0 || snapHi[o] > snapHi[nb])) nb = o; t = nb >= 0 && snapHi[nb] >= snapLo[sl] - 1.0; sl = nb; } }
+    { int sl = above; bool t = tchAbove; while (sl >= 0 && t) { ++nUp; int nb = -1; for (int o = 0; o < titmb::kMaxUserBands; ++o) if (snapOn[o] && o != sl && snapLo[o] >= snapHi[sl] - 1.0 && (nb < 0 || snapLo[o] < snapLo[nb])) nb = o; t = nb >= 0 && snapLo[nb] <= snapHi[sl] + 1.0; sl = nb; } }
+    const double minE = 20.0 * std::pow (1.12, nDown), maxE = 20000.0 / std::pow (1.12, nUp);
     if (drag == MoveBand)
-    {   // mover la banda entera: empuja a las vecinas (los crossovers compartidos se mueven con ella) y se acorta contra 20 Hz / 20 kHz
+    {   // mover la banda entera: empuja a todas las vecinas pegadas y se acorta contra 20 Hz / 20 kHz
         const double oct = (e.position.x - e.getMouseDownPosition().x) / (double) d.getWidth() * std::log2 (1000.0);
         const double f = std::pow (2.0, oct);
-        const double loLim = below >= 0 ? snapLo[below] * 1.12 : 20.0, hiLim = above >= 0 ? snapHi[above] / 1.12 : 20000.0;
-        double nlo = std::max (dragLo0 * f, loLim), nhi = std::min (dragHi0 * f, hiLim);
+        double nlo = std::max (dragLo0 * f, minE), nhi = std::min (dragHi0 * f, maxE);
         if (nhi < nlo * 1.12) { if (f < 1.0) nhi = nlo * 1.12; else nlo = nhi / 1.12; }
         setLoHi (dragSlot, nlo, nhi);
-        if (below >= 0) setLoHi (below, snapLo[below], tchBelow ? nlo : std::min (snapHi[below], nlo));
-        if (above >= 0) setLoHi (above, tchAbove ? nhi : std::max (snapLo[above], nhi), snapHi[above]);
+        pushChain (below, nlo, tchBelow, true); pushChain (above, nhi, tchAbove, false);
         applyRangeDrag (e);
         layoutPanel();
     }
     else if (drag == EdgeLo)
     {
         double f = xToFreq (x); if (std::abs (freqToX (20.0) - x) < 6.f) f = 20.0;
-        const double minF = below >= 0 ? (tchBelow ? snapLo[below] * 1.12 : snapHi[below]) : 20.0;
-        f = std::max (minF, std::min (dragHi0 / 1.12, f)); proc.setParam (key ("lo"), (float) f);
-        if (tchBelow) proc.setParam (bandId (below, "hi"), (float) f);
+        f = std::max (minE, std::min (dragHi0 / 1.12, f)); proc.setParam (key ("lo"), (float) f);
+        pushChain (below, f, tchBelow, true);
+        tipText = "Band " + juce::String (dragSlot + 1) + " Low Crossover " + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
         layoutPanel();
     }
     else if (drag == EdgeHi)
     {
         double f = xToFreq (x); if (std::abs (freqToX (20000.0) - x) < 6.f) f = 20000.0;
-        const double maxF = above >= 0 ? (tchAbove ? snapHi[above] / 1.12 : snapLo[above]) : 20000.0;
-        f = std::min (maxF, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f);
-        if (tchAbove) proc.setParam (bandId (above, "lo"), (float) f);
+        f = std::min (maxE, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f);
+        pushChain (above, f, tchAbove, false);
+        tipText = "Band " + juce::String (dragSlot + 1) + " High Crossover " + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
         layoutPanel();
     }
 }
