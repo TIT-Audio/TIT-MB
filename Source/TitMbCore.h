@@ -133,6 +133,8 @@ struct Params {
     int nBands = 1; double xover[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; int slope = 1;
     BandParams band[kMaxBands];
     double dryWet = 100; bool autogain = false; double outGainDb = 0;
+    int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR)
+    int linDelay = 0;        // retardo (muestras) de las bandas lineales
 };
 
 struct DelayLine {
@@ -150,21 +152,22 @@ struct BandState {
 
 class Engine {
 public:
-    static constexpr double kMaxLookMs = 20.0;
+    static constexpr double kMaxLookMs = 20.0; static constexpr int kMaxLinDelay = 16384;
     void prepare (double sr) {
         fs = sr; maxDelay = (int) std::ceil (kMaxLookMs * 0.001 * fs) + 2;
         for (int c = 0; c < 2; ++c) { sp[c].prepare (fs); spExt[c].prepare (fs); }
         for (auto& b : bs) { b = BandState(); for (int c = 0; c < 2; ++c) b.dl[c].resize (maxDelay + 1); }
-        for (int c = 0; c < 2; ++c) dryDl[c].resize (maxDelay + 1);
+        for (int c = 0; c < 2; ++c) dryDl[c].resize (maxDelay + 1 + kMaxLinDelay);
         agIn = agOut = 1e-9; agGain = 1.0; reset();
     }
     void reset() { for (int c = 0; c < 2; ++c) { sp[c].reset(); spExt[c].reset(); } for (auto& b : bs) { for (int c = 0; c < 2; ++c) { b.env[c].reset(); b.pw[c] = 0; b.hp[c].reset(); b.lp[c].reset(); b.fr[c].reset(); } } }
-    int latencySamples (const Params& p) const { double m = 0; for (int i = 0; i < p.nBands; ++i) m = std::max (m, p.band[i].lookaheadMs); return (int) std::lround (std::min (m, kMaxLookMs) * 0.001 * fs); }
+    int latencySamples (const Params& p) const { double m = 0; for (int i = 0; i < p.nBands; ++i) m = std::max (m, p.band[i].lookaheadMs); return (int) std::lround (std::min (m, kMaxLookMs) * 0.001 * fs) + (p.phaseMode == 1 ? p.linDelay : 0); }
 
     // procesa in-place; eL/eR (sidechain externo) pueden ser nullptr
-    void process (float* L, float* R, const float* eL, const float* eR, int n, const Params& p)
+    // linBands (solo fase lineal): para cada segmento k, linBands[2*k] y linBands[2*k+1] = banda ya filtrada (L y R), n muestras
+    void process (float* L, float* R, const float* eL, const float* eR, int n, const Params& p, const float* const* linBands = nullptr)
     {
-        const int nb = std::max (1, std::min (kMaxBands, p.nBands)); const int Lmax = latencySamples (p);
+        const int nb = std::max (1, std::min (kMaxBands, p.nBands)); const int Ltot = latencySamples (p); const int Lmax = Ltot - (p.phaseMode == 1 ? p.linDelay : 0);
         for (int c = 0; c < 2; ++c) { sp[c].setup (nb, p.xover, p.slope); spExt[c].setup (nb, p.xover, p.slope); }
         bool anySolo = false, needExt = false;
         for (int i = 0; i < nb; ++i) { anySolo |= p.band[i].solo; needExt |= (p.band[i].scSource == 1 && eL != nullptr); }
@@ -183,7 +186,8 @@ public:
         {
             const double xl = L[i], xr = R[i], el = (needExt && eL) ? eL[i] : 0.0, er = (needExt && eR) ? eR[i] : (needExt && eL ? el : 0.0);
             double bl[kMaxBands], br[kMaxBands], ebl[kMaxBands] = {}, ebr[kMaxBands] = {};
-            sp[0].process (xl, bl); sp[1].process (xr, br);
+            if (p.phaseMode == 1 && linBands != nullptr) { for (int k = 0; k < nb; ++k) { bl[k] = linBands[2 * k][i]; br[k] = linBands[2 * k + 1][i]; } }
+            else { sp[0].process (xl, bl); sp[1].process (xr, br); }
             if (needExt) { spExt[0].process (el, ebl); spExt[1].process (er, ebr); }
             double sumL = 0, sumR = 0;
             for (int k = 0; k < nb; ++k)
@@ -224,7 +228,7 @@ public:
                 sumL += out[0]; sumR += out[1];
             }
             dryDl[0].push (xl); dryDl[1].push (xr);
-            const double dl = dryDl[0].tap (Lmax), dr = dryDl[1].tap (Lmax);
+            const double dl = dryDl[0].tap (Ltot), dr = dryDl[1].tap (Ltot);
             double ol = sumL * wet + dl * (1 - wet), orr = sumR * wet + dr * (1 - wet);
             if (p.autogain) { agIn = agC * agIn + (1 - agC) * (dl * dl + dr * dr); agOut = agC * agOut + (1 - agC) * (ol * ol + orr * orr);
                 const double want = std::sqrt (agIn / std::max (agOut, 1e-18)); agGain += 0.0005 * (std::min (want, 8.0) - agGain); ol *= agGain; orr *= agGain; }
