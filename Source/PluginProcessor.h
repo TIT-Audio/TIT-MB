@@ -11,6 +11,7 @@ class TitMbProcessor : public juce::AudioProcessor
 {
 public:
     TitMbProcessor();
+    ~TitMbProcessor() override { linWorker.stopThread (2000); }
     void prepareToPlay (double sr, int bs) override;
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& l) const override
@@ -80,7 +81,12 @@ private:
     static constexpr int kLinN = 4096;
     std::unique_ptr<juce::dsp::Convolution> linConv[titmb::kMaxBands][2];
     juce::AudioBuffer<float> linBuf; const float* linPtr[titmb::kMaxBands * 2] = {};
-    int linNSeg = -1; int linXs[titmb::kMaxBands - 1] = {}; double linXo[titmb::kMaxBands - 1] = {}; int curBlock = 512;
+    struct Req { int nSeg = 0; double xo[titmb::kMaxBands - 1] = {}; double xs[titmb::kMaxBands - 1] = {}; int serial = 0; };
+    struct Done { std::vector<std::vector<float>> irs; int serial = 0; };
+    juce::SpinLock linLock; Req linReq; Done linDone; int linApplied = 0; int linBuiltSerial = 0;
+    struct LinWorker : juce::Thread { LinWorker (TitMbProcessor& p) : juce::Thread ("TIT MB linear design"), o (p) {} void run() override; TitMbProcessor& o; };
+    LinWorker linWorker { *this };
+    int linNSeg = -1; double linXs[titmb::kMaxBands - 1] = {}; double linXo[titmb::kMaxBands - 1] = {}; int curBlock = 512;
     void ensureLinear (const titmb::Params& p);
     // sobremuestreo x2/x4/x8 (FIR de fase lineal, latencia informada)
     std::unique_ptr<juce::dsp::Oversampling<float>> osMain[3], osExt[3]; int lastOs = -1;

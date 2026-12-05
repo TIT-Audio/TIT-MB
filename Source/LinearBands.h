@@ -21,9 +21,9 @@ inline void fftInPlace (std::vector<std::complex<double>>& a, bool inverse)
 }
 
 // nSeg segmentos separados por nSeg-1 crossovers (xo, Hz, crecientes). Devuelve nSeg respuestas de N muestras (retardo N/2).
-inline std::vector<std::vector<float>> designLinearBands (double fs, int nSeg, const double* xo, const int* slopeIdx, int N)
+inline std::vector<std::vector<float>> designLinearBands (double fs, int nSeg, const double* xo, const double* slopeDbOct, int N)
 {
-    auto kOf = [&] (int j) { return 2 + 2 * std::max (0, std::min (3, slopeIdx[j])); };   // orden Butterworth 2,4,6,8 por crossover
+    auto kOf = [&] (int j) { return std::max (2.0, std::min (8.0, slopeDbOct[j] / 12.0)); };   // orden Butterworth continuo (24 dB/oct = 2 ... 96 = 8)
     std::vector<std::vector<float>> irs ((size_t) nSeg, std::vector<float> ((size_t) N, 0.f));
     std::vector<std::complex<double>> X ((size_t) N);
     auto lp = [&] (double f, double fc, int j) { return 1.0 / (1.0 + std::pow (f / std::max (fc, 1.0), 2.0 * kOf (j))); };
