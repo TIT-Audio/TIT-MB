@@ -152,7 +152,7 @@ TitMbEditor::~TitMbEditor() { stopTimer(); setLookAndFeel (nullptr); proc.editor
 
 void TitMbEditor::loadBackground()
 {
-    const int v = TitMbProcessor::settingInt ("background", 2);
+    const int v = TitMbProcessor::settingInt ("background", 1);
     bg = v == 1 ? juce::ImageCache::getFromMemory (BinaryData::bg_v1_jpg, BinaryData::bg_v1_jpgSize)
                 : juce::ImageCache::getFromMemory (BinaryData::bg_v2_jpg, BinaryData::bg_v2_jpgSize);
     repaint();
@@ -263,7 +263,7 @@ void TitMbEditor::showCopyMenu()
 }
 void TitMbEditor::showSettings()
 {
-    juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 2), an = TitMbProcessor::settingInt ("analyzer", 0);
+    juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 1), an = TitMbProcessor::settingInt ("analyzer", 0);
     m.addSectionHeader ("Fondo"); m.addItem (1, "v1 (clasico)", true, bgv == 1); m.addItem (2, "v2 (neon)", true, bgv == 2);
     m.addSectionHeader ("Analizador (ahora)"); m.addItem (3, "Barritas", true, ! fftMode); m.addItem (4, "FFT (curva)", true, fftMode);
     m.addSectionHeader ("Analizador (arranque)"); m.addItem (5, "Barritas", true, an == 0); m.addItem (6, "FFT (curva)", true, an == 1);
