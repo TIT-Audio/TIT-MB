@@ -25,24 +25,35 @@ struct Biquad {
 };
 
 // Pendiente de los crossovers: LR4 (24), LR8 (48), LR12 (72), LR16 (96 dB/oct)
-inline int slopeIndexToK (int slopeIdx) { return 2 + 2 * std::max (0, std::min (3, slopeIdx)); }   // orden Butterworth k: 2,4,6,8 (el LR resultante es de orden 2k... ver abajo)
+inline int slopeIndexToK (int slopeIdx) { return 2 + 2 * std::max (0, std::min (3, slopeIdx)); }
+// pendiente en dB/oct (24..96, con decimales) -> nivel de los filtros IIR (24/48/72/96); la fase lineal si usa el valor continuo
+inline int slopeToIdx (double dbOct) { return std::max (0, std::min (3, (int) std::lround ((dbOct - 24.0) / 24.0))); }   // orden Butterworth k: 2,4,6,8 (el LR resultante es de orden 2k... ver abajo)
 
 // Cascada Butterworth de orden k (k par) : k/2 biquads
 inline std::vector<double> butterQs (int k) { std::vector<double> q; for (int i = 0; i < k / 2; ++i) q.push_back (1.0 / (2.0 * std::cos ((2.0 * i + 1.0) * kPi / (2.0 * k)))); return q; }
 
+// al redisenar un filtro se conservan los estados (sin saltos al mover un crossover); si cambia el numero de secciones, las nuevas empiezan en cero
+inline void keepState (std::vector<Biquad>& dst, const std::vector<Biquad>& src)
+{
+    if (dst.size() != src.size()) { dst = src; return; }
+    for (size_t i = 0; i < dst.size(); ++i) { const double z1 = dst[i].z1, z2 = dst[i].z2; dst[i] = src[i]; dst[i].z1 = z1; dst[i].z2 = z2; }
+}
+
 // Un filtro de cruce Linkwitz-Riley = dos cascadas Butterworth iguales (LP y HP) ; allpass = LP + HP
 struct ApSet {      // allpass LR = LP + HP (su propio estado)
     std::vector<Biquad> lp, hp;
-    void design (double fs, double f, int slopeIdx) { const auto qs = butterQs (slopeIndexToK (slopeIdx)); lp.clear(); hp.clear();
-        for (int rep = 0; rep < 2; ++rep) for (double q : qs) { lp.push_back (Biquad::lowpass (fs, f, q)); hp.push_back (Biquad::highpass (fs, f, q)); } }
+    void design (double fs, double f, int slopeIdx) { const auto qs = butterQs (slopeIndexToK (slopeIdx)); std::vector<Biquad> nl, nh;
+        for (int rep = 0; rep < 2; ++rep) for (double q : qs) { nl.push_back (Biquad::lowpass (fs, f, q)); nh.push_back (Biquad::highpass (fs, f, q)); }
+        keepState (lp, nl); keepState (hp, nh); }
     inline double process (double x) { double a = x, b = x; for (auto& s : lp) a = s.process (a); for (auto& s : hp) b = s.process (b); return a + b; }
     void reset() { for (auto& s : lp) s.reset(); for (auto& s : hp) s.reset(); }
 };
 struct CrossoverStage {
     std::vector<Biquad> lp, hp;
     void design (double fs, double f, int slopeIdx) {
-        const auto qs = butterQs (slopeIndexToK (slopeIdx)); lp.clear(); hp.clear();
-        for (int rep = 0; rep < 2; ++rep) for (double q : qs) { lp.push_back (Biquad::lowpass (fs, f, q)); hp.push_back (Biquad::highpass (fs, f, q)); }
+        const auto qs = butterQs (slopeIndexToK (slopeIdx)); std::vector<Biquad> nl, nh;
+        for (int rep = 0; rep < 2; ++rep) for (double q : qs) { nl.push_back (Biquad::lowpass (fs, f, q)); nh.push_back (Biquad::highpass (fs, f, q)); }
+        keepState (lp, nl); keepState (hp, nh);
     }
     void reset() { for (auto& b : lp) b.reset(); for (auto& b : hp) b.reset(); }
     inline void split (double x, double& lo, double& hi) { double a = x, b = x; for (auto& s : lp) a = s.process (a); for (auto& s : hp) b = s.process (b); lo = a; hi = b; }
@@ -51,11 +62,11 @@ struct CrossoverStage {
 // Divisor de hasta 13 segmentos, un canal
 struct Splitter {
     int nBands = 1; std::vector<CrossoverStage> st = std::vector<CrossoverStage> (kMaxBands - 1); ApSet ap[kMaxBands][kMaxBands];
-    double fs = 48000; double freq[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; int slope[kMaxBands - 1] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // pendiente de cada crossover
+    double fs = 48000; double freq[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; int slope[kMaxBands - 1] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };   // nivel IIR de cada crossover (0..3)
     void prepare (double sr) { fs = sr; redesign(); }
-    void setup (int bands, const double* f, const int* slopes) {
-        bool ch = (bands != nBands); for (int i = 0; i < bands - 1; ++i) if (std::abs (f[i] - freq[i]) > 1e-9 || slopes[i] != slope[i]) ch = true;
-        nBands = bands; for (int i = 0; i < bands - 1; ++i) { freq[i] = f[i]; slope[i] = slopes[i]; } if (ch) redesign();
+    void setup (int bands, const double* f, const double* slopesDbOct) {
+        bool ch = (bands != nBands); for (int i = 0; i < bands - 1; ++i) if (std::abs (f[i] - freq[i]) > 1e-9 || slopeToIdx (slopesDbOct[i]) != slope[i]) ch = true;
+        nBands = bands; for (int i = 0; i < bands - 1; ++i) { freq[i] = f[i]; slope[i] = slopeToIdx (slopesDbOct[i]); } if (ch) redesign();
     }
     void redesign() { for (int i = 0; i < nBands - 1; ++i) { const double f = std::min (freq[i], 0.45 * fs); st[(size_t) i].design (fs, f, slope[i]); for (int sIdx = 0; sIdx < i; ++sIdx) ap[sIdx][i].design (fs, f, slope[i]); } }
     void reset() { for (auto& s : st) s.reset(); for (auto& r : ap) for (auto& a : r) a.reset(); }
@@ -130,7 +141,7 @@ struct BandParams {
 };
 
 struct Params {
-    int nBands = 1; double xover[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; int xslope[kMaxBands - 1] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }; int slope = 1;   // xslope = pendiente de cada crossover (0..3 = 24/48/72/96 dB/oct)
+    int nBands = 1; double xover[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; double xslope[kMaxBands - 1] = { 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24 }; double slope = 24;   // xslope = pendiente de cada crossover en dB/oct (24..96, con decimales)
     BandParams band[kMaxBands];
     double dryWet = 100; bool autogain = false; double outGainDb = 0;
     int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR), 2 dinamica (sin latencia: entrada + suma de (ganancia-1)*banda)
@@ -181,7 +192,9 @@ public:
             if (bp.freeFreq != st.lastFf || bp.freeQ != st.lastFq) { st.lastFf = bp.freeFreq; st.lastFq = bp.freeQ; for (int c = 0; c < 2; ++c) st.fr[c] = Biquad::bandpass (fs, std::min (bp.freeFreq, 0.45 * fs), std::max (0.1, bp.freeQ)); }
         }
         const double wet = std::max (0.0, std::min (100.0, p.dryWet)) * 0.01, outG = db2lin (p.outGainDb);
-        const double pwA = std::exp (-1.0 / (0.002 * fs));     // detector de potencia (RMS ~2 ms)
+        double pwAk[kMaxBands];     // detector de potencia: ventana ~2 ms, mas larga en bandas graves (varios ciclos) para no modular la onda
+        for (int i = 0; i < nb; ++i) { const double fl = i == 0 ? 20.0 : std::max (20.0, p.xover[i - 1]), fh = i == nb - 1 ? 20000.0 : std::max (fl, p.xover[i]); const double fc = std::sqrt (fl * fh); pwAk[i] = std::exp (-1.0 / (std::max (0.002, std::min (0.05, 1.2 / fc)) * fs)); }
+        const double dynAtk = 1.0 - std::exp (-1.0 / (0.005 * fs)), dynRel = 1.0 - std::exp (-1.0 / (0.15 * fs));
         const double agC = std::exp (-1.0 / (1.5 * fs));
         for (int i = 0; i < n; ++i)
         {
@@ -191,7 +204,8 @@ public:
             if (p.phaseMode == 1 && linBands != nullptr) { for (int k = 0; k < nb; ++k) { bl[k] = linBands[2 * k][i]; br[k] = linBands[2 * k + 1][i]; } }
             else { sp[0].process (xl, bl); sp[1].process (xr, br); }
             if (needExt) { spExt[0].process (el, ebl); spExt[1].process (er, ebr); }
-            double sumL = 0, sumR = 0;
+            double sumL = 0, sumR = 0, sumAuL = 0, sumAuR = 0, actMax = 0;
+            const bool dynBlend = (p.phaseMode == 2 && ! anySolo);
             for (int k = 0; k < nb; ++k)
             {
                 const BandParams& bp = p.band[k]; BandState& st = bs[(size_t) k];
@@ -210,7 +224,7 @@ public:
                     else { for (int c = 0; c < 2; ++c) { double d = dsig[c]; if (bp.scHp > 0) d = st.hp[c].process (d); if (bp.scLp > 0) d = st.lp[c].process (d); dsig[c] = d; } }
                     if (k == p.audSeg) { audL = dsig[0]; audR = dsig[1]; }
                     double lv[2];
-                    for (int c = 0; c < 2; ++c) { st.pw[c] = pwA * st.pw[c] + (1 - pwA) * dsig[c] * dsig[c]; lv[c] = 10.0 * std::log10 (2.0 * st.pw[c] + 1e-18); }   // nivel = pico equivalente de un seno (RMS + 3 dB), como el original medido
+                    for (int c = 0; c < 2; ++c) { st.pw[c] = pwAk[k] * st.pw[c] + (1 - pwAk[k]) * dsig[c] * dsig[c]; lv[c] = 10.0 * std::log10 (2.0 * st.pw[c] + 1e-18); }   // nivel = pico equivalente de un seno (RMS + 3 dB), como el original medido
                     // el nivel del par es la potencia media de los dos canales (L/R) o del canal elegido (M/S, un solo canal)
                     double ef[2];
                     if (bp.chMode == 1) ef[0] = ef[1] = lv[0];
@@ -230,12 +244,22 @@ public:
                     else { double m = asig[0], sd = asig[1]; if (bp.chMode == 3) m *= gl[0]; else sd *= gl[1]; out[0] = m + sd; out[1] = m - sd; }
                 }
                 else if (bp.active) { const double g = db2lin (bp.dyn.gainDb); out[0] *= g; out[1] *= g; }
-                if (!bp.active || bp.mute || (anySolo && !bp.solo)) { out[0] = out[1] = 0; }
-                if (p.phaseMode == 2 && ! anySolo) { sumL += out[0] - au[0]; sumR += out[1] - au[1]; }   // fase dinamica: solo el cambio de cada banda
-                else { sumL += out[0]; sumR += out[1]; }
+                const bool off = !bp.active || bp.mute || (anySolo && !bp.solo);
+                if (off) { out[0] = out[1] = 0; }
+                if (dynBlend)
+                {
+                    sumAuL += au[0]; sumAuR += au[1];
+                    if (off) actMax = 1.0;
+                    else for (int c = 0; c < 2; ++c) if (std::fabs (au[c]) > 1e-6) actMax = std::max (actMax, std::min (1.0, std::fabs (lin2db (std::fabs (out[c] / au[c]))) / 0.25));
+                }
+                sumL += out[0]; sumR += out[1];
             }
             dryDl[0].push (xl); dryDl[1].push (xr);
-            if (p.phaseMode == 2 && ! anySolo) { sumL += dryDl[0].tap (Ltot); sumR += dryDl[1].tap (Ltot); }   // con solo, se oye solo la banda (suma normal)
+            if (dynBlend)   // fase dinamica: con las bandas en reposo sale la entrada exacta (fase plana); al actuar pasa a fase minima con un paso suave
+            {
+                dynM += (actMax - dynM) * (actMax > dynM ? dynAtk : dynRel);
+                sumL += (1.0 - dynM) * (dryDl[0].tap (Ltot) - sumAuL); sumR += (1.0 - dynM) * (dryDl[1].tap (Ltot) - sumAuR);
+            }
             const double dl = dryDl[0].tap (Ltot), dr = dryDl[1].tap (Ltot);
             double ol = sumL * wet + dl * (1 - wet), orr = sumR * wet + dr * (1 - wet);
             if (p.audSeg >= 0 && p.audSeg < nb) { ol = audL; orr = audR; }
@@ -248,7 +272,7 @@ public:
     double lastGainDb (int k) const { return bs[(size_t) k].env[0].g2; }
 private:
     double fs = 48000; int maxDelay = 1; Splitter sp[2], spExt[2]; BandState bs[kMaxBands]; DelayLine dryDl[2];
-    double agIn = 1e-9, agOut = 1e-9, agGain = 1.0;
+    double agIn = 1e-9, agOut = 1e-9, agGain = 1.0, dynM = 0.0;
 };
 
 } // namespace titmb

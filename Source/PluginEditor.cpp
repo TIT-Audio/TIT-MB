@@ -131,7 +131,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     btn (bLook, "Lookahead", [this] { proc.pushUndo(); proc.setParam ("lookon", proc.getParam ("lookon") > 0.5f ? 0.f : 1.f); });
     btn (bPhase, "", [this] { proc.pushUndo(); proc.setParam ("phase", (float) (((int) proc.getParam ("phase") + 1) % 3)); });
     btn (bOs, "", [this] { proc.pushUndo(); proc.setParam ("os", (float) (((int) proc.getParam ("os") + 1) % 4)); });
-    btn (bSlope, "", [this] { proc.pushUndo(); const float v = (float) (((int) proc.getParam ("slope") + 1) % 4); proc.setParam ("slope", v); for (int s = 0; s < 6; ++s) { proc.setParam (bandId (s, "slo"), v); proc.setParam (bandId (s, "shi"), v); } });
+    btn (bSlope, "", [this] { proc.pushUndo(); const float v = (float) (std::fmod (std::floor (proc.getParam ("slope") / 24.0 + 0.5) * 24.0, 96.0) + 24.0); proc.setParam ("slope", v); for (int s = 0; s < 6; ++s) { proc.setParam (bandId (s, "slo"), v); proc.setParam (bandId (s, "shi"), v); } });
     btn (bAuto, "Autogain", [this] { proc.pushUndo(); proc.setParam ("autogain", proc.getParam ("autogain") > 0.5f ? 0.f : 1.f); });
     btn (bScale, "", [this] { juce::PopupMenu m; static const double sc[6] = { 3, 6, 12, 18, 24, 36 }; for (int k = 0; k < 6; ++k) m.addItem (k + 1, "+/- " + juce::String ((int) sc[k]) + " dB", true, sc[k] == gScale);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&bScale), [this] (int r) { static const double s2[6] = { 3, 6, 12, 18, 24, 36 }; if (r >= 1 && r <= 6) { gScale = s2[r - 1]; repaint(); } }); });
@@ -372,7 +372,7 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
             {
                 selectBand (s);
                 takeSnap(); drag = k == 0 ? EdgeLo : EdgeHi; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragStartY = (int) pt.y;
-                dragSlope = std::abs (pt.y - zeroY()) < 12.f; slope0 = (int) proc.getParam (bandId (s, k == 0 ? "slo" : "shi")); slopeTipOn = dragSlope; repaint(); return;
+                dragSlope = std::abs (pt.y - zeroY()) < 12.f; slope0 = (double) proc.getParam (bandId (s, k == 0 ? "slo" : "shi")); slopeTipOn = dragSlope; repaint(); return;
             }
         }
     }
@@ -394,10 +394,10 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
 
 double TitMbEditor::bandMag (int s, double f) const
 {
-    auto lp = [] (double f, double fc, int idx) { const int k = 2 + 2 * juce::jlimit (0, 3, idx); return 1.0 / (1.0 + std::pow (f / std::max (fc, 1.0), 2.0 * k)); };
+    auto lp = [] (double f, double fc, double sl) { const double k = juce::jlimit (24.0, 96.0, sl) / 12.0; return 1.0 / (1.0 + std::pow (f / std::max (fc, 1.0), 2.0 * k)); };
     double m = 1.0;
-    if (lo (s) > 20.5)    m *= 1.0 - lp (f, lo (s), (int) proc.getParam (bandId (s, "slo")));
-    if (hi (s) < 19990.0) m *= lp (f, hi (s), (int) proc.getParam (bandId (s, "shi")));
+    if (lo (s) > 20.5)    m *= 1.0 - lp (f, lo (s), (double) proc.getParam (bandId (s, "slo")));
+    if (hi (s) < 19990.0) m *= lp (f, hi (s), (double) proc.getParam (bandId (s, "shi")));
     return m;
 }
 
@@ -426,9 +426,9 @@ void TitMbEditor::pushChain (int sl, double edge, bool touching, bool downward)
 void TitMbEditor::takeSnap()
 { for (int o = 0; o < titmb::kMaxUserBands; ++o) { snapOn[o] = proc.getParam (bandId (o, "on")) > 0.5f; snapLo[o] = lo (o); snapHi[o] = hi (o); } }
 
-void TitMbEditor::setEdgeSlope (int slot, bool hiEdge, int idx)
+void TitMbEditor::setEdgeSlope (int slot, bool hiEdge, double idx)
 {
-    idx = juce::jlimit (0, 3, idx); const double f = hiEdge ? hi (slot) : lo (slot);
+    idx = std::round (juce::jlimit (24.0, 96.0, idx) * 10.0) / 10.0; const double f = hiEdge ? hi (slot) : lo (slot);
     proc.setParam (bandId (slot, hiEdge ? "shi" : "slo"), (float) idx);
     for (int o : activeSlots()) if (o != slot) { if (hiEdge && std::abs (lo (o) - f) < 1.0) proc.setParam (bandId (o, "slo"), (float) idx); if (! hiEdge && std::abs (hi (o) - f) < 1.0) proc.setParam (bandId (o, "shi"), (float) idx); }
     slopeTipSlot = slot; slopeTipHi = hiEdge; slopeTipIdx = idx;
@@ -448,7 +448,7 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
     if (drag == NoDrag || dragSlot < 0) return;
     if (! dragUndone) { proc.pushUndo(); dragUndone = true; }
     if (drag == RangeDrag) { applyRangeDrag (e); layoutPanel(); repaint(); return; }
-    if (dragSlope && (drag == EdgeLo || drag == EdgeHi)) { setEdgeSlope (dragSlot, drag == EdgeHi, slope0 + (int) std::lround ((dragStartY - e.position.y) / 24.0)); repaint(); }
+    if (dragSlope && (drag == EdgeLo || drag == EdgeHi)) { setEdgeSlope (dragSlot, drag == EdgeHi, slope0 + (dragStartY - e.position.y) * 0.4); repaint(); }
     const auto d = dispArea(); const float x = e.position.x;
     const auto key = [&] (const char* n) { return bandId (dragSlot, n); };
     auto setLoHi = [&] (int sl, double nlo, double nhi) { proc.setParam (bandId (sl, "lo"), (float) nlo); proc.setParam (bandId (sl, "hi"), (float) nhi); };
@@ -496,7 +496,7 @@ void TitMbEditor::mouseMove (const juce::MouseEvent& e)
     auto cur = juce::MouseCursor::NormalCursor; const auto pt = e.position;
     { int hs = -1; bool hh = false; for (int s : activeSlots()) for (int k = 0; k < 2; ++k) { const double ed = k == 0 ? lo (s) : hi (s); if (std::abs (pt.x - freqToX (ed)) < 8.f) { hs = s; hh = k == 1; } }
       const bool tip = hs >= 0 && std::abs (pt.y - zeroY()) < 12.f;
-      if (hs != hoverSlot || hh != hoverHi || tip != slopeTipOn) { hoverSlot = hs; hoverHi = hh; if (drag == NoDrag) { slopeTipOn = tip; if (tip) { slopeTipSlot = hs; slopeTipHi = hh; slopeTipIdx = (int) proc.getParam (bandId (hs, hh ? "shi" : "slo")); } } repaint(); } }
+      if (hs != hoverSlot || hh != hoverHi || tip != slopeTipOn) { hoverSlot = hs; hoverHi = hh; if (drag == NoDrag) { slopeTipOn = tip; if (tip) { slopeTipSlot = hs; slopeTipHi = hh; slopeTipIdx = (double) proc.getParam (bandId (hs, hh ? "shi" : "slo")); } } repaint(); } }
     for (int s : activeSlots())
     {
         if (std::hypot (pt.x - freqToX (std::sqrt (lo (s) * hi (s))), pt.y - zeroY()) < 10.f) { cur = juce::MouseCursor::DraggingHandCursor; break; }
@@ -533,7 +533,7 @@ void TitMbEditor::timerCallback()
     static const char* an[4] = { "Off", "Pre", "Post", "Pre+Post" }; bAnalyzer.setButtonText (juce::String ("Analizador: ") + an[analyzerMode]);
     { static const char* os[4] = { "Sobremuestreo: no", "Sobremuestreo x2", "Sobremuestreo x4", "Sobremuestreo x8" }; bOs.setButtonText (os[juce::jlimit (0, 3, (int) proc.getParam ("os"))]); }
     { static const char* ph[3] = { "Fase: dinamica", "Fase: lineal", "Fase: minima" }; bPhase.setButtonText (ph[juce::jlimit (0, 2, (int) proc.getParam ("phase"))]); }
-    static const char* sl[4] = { "24", "48", "72", "96" }; bSlope.setButtonText (juce::String ("Pendiente ") + sl[juce::jlimit (0, 3, (int) proc.getParam ("slope"))] + " dB/oct");
+    bSlope.setButtonText (juce::String ("Pendiente ") + juce::String ((double) proc.getParam ("slope"), 1) + " dB/oct");
     bScale.setButtonText (juce::String ((int) gScale) + " dB");
     bLook.setToggleState (proc.getParam ("lookon") > 0.5f, juce::dontSendNotification); bAuto.setToggleState (proc.getParam ("autogain") > 0.5f, juce::dontSendNotification);
     if (! sWet.isMouseButtonDown()) sWet.setValue (proc.getParam ("drywet"), juce::dontSendNotification);
@@ -664,10 +664,10 @@ void TitMbEditor::paint (juce::Graphics& g)
     }
     if (slopeTipOn && slopeTipSlot >= 0)
     {
-        static const char* sl[4] = { "24", "48", "72", "96" }; const double ed = slopeTipHi ? hi (slopeTipSlot) : lo (slopeTipSlot);
+        const juce::String slS (slopeTipIdx, 1); const double ed = slopeTipHi ? hi (slopeTipSlot) : lo (slopeTipSlot);
         int nb = -1; for (int o : activeSlots()) if (o != slopeTipSlot && std::abs ((slopeTipHi ? lo (o) : hi (o)) - ed) < 1.0) nb = o;
-        const juce::String t = nb >= 0 ? "Band " + juce::String (std::min (slopeTipSlot, nb) + 1) + "/" + juce::String (std::max (slopeTipSlot, nb) + 1) + " Slope " + sl[slopeTipIdx] + " dB/oct"
-                                       : "Band " + juce::String (slopeTipSlot + 1) + (slopeTipHi ? " High" : " Low") + " Slope " + sl[slopeTipIdx] + " dB/oct";
+        const juce::String t = nb >= 0 ? "Band " + juce::String (std::min (slopeTipSlot, nb) + 1) + "/" + juce::String (std::max (slopeTipSlot, nb) + 1) + " Slope " + slS + " dB/oct"
+                                       : "Band " + juce::String (slopeTipSlot + 1) + (slopeTipHi ? " High" : " Low") + " Slope " + slS + " dB/oct";
         const float ex = freqToX (ed); juce::Rectangle<float> r (ex + 12.f, zy - 40.f, 190.f, 22.f); if (r.getRight() > d.getRight()) r.setX (ex - 202.f);
         g.setColour (juce::Colour (0xf0101014)); g.fillRoundedRectangle (r, 4.f); g.setColour (kOrange); g.drawRoundedRectangle (r, 4.f, 1.f); g.setColour (juce::Colours::white); g.drawText (t, r.toNearestInt(), juce::Justification::centred);
     }

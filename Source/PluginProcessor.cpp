@@ -45,7 +45,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "thr"), n + "Threshold", -90.f, 0.f, -18.f, 1.f, 0.1f);
         F (bandId (s, "range"), n + "Range", 0.f, 30.f, 6.f, 1.f, 0.1f);
         F (bandId (s, "ratio"), n + "Ratio", 1.f, 100.f, 4.f, 0.35f, 0.01f);   // 100 = infinito
-        F (bandId (s, "knee"), n + "Knee", 0.f, 72.f, 24.f, 1.f, 0.1f);
+        F (bandId (s, "knee"), n + "Knee", 0.f, 72.f, 0.f, 1.f, 0.1f);
         F (bandId (s, "att"), n + "Attack", 0.f, 100.f, 20.f, 1.f, 0.1f);
         F (bandId (s, "rel"), n + "Release", 0.f, 100.f, 20.f, 1.f, 0.1f);
         F (bandId (s, "gain"), n + "Output", -30.f, 30.f, 0.f, 1.f, 0.1f);
@@ -61,13 +61,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "freef"), n + "Free SC freq", 20.f, 20000.f, 1000.f, 0.3f);
         F (bandId (s, "freeq"), n + "Free SC Q", 0.1f, 10.f, 1.f, 0.5f);
         F (bandId (s, "look"), n + "Lookahead", 0.f, 20.f, 1.f, 1.f, 0.1f);
-        C (bandId (s, "slo"), n + "Low edge slope", { "24 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct" }, 0);
-        C (bandId (s, "shi"), n + "High edge slope", { "24 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct" }, 0);
+        F (bandId (s, "slo"), n + "Low edge slope", 24.f, 96.f, 24.f, 1.f, 0.1f);
+        F (bandId (s, "shi"), n + "High edge slope", 24.f, 96.f, 24.f, 1.f, 0.1f);
     }
     C ("audition", "Audition", { "Off", "Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6" }, 0);
     C ("os", "Oversampling", { "Off", "2x", "4x", "8x" }, 0);
     C ("phase", "Phase mode", { "Dynamic", "Linear", "Minimum" }, 0);
-    C ("slope", "Crossover slope", { "24 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct" }, 0);
+    F ("slope", "Crossover slope", 24.f, 96.f, 24.f, 1.f, 0.1f);
     F ("drywet", "Dry/Wet", 0.f, 100.f, 100.f, 1.f, 1.f);
     B ("autogain", "Autogain", settingInt ("autogain", 0) != 0);
     F ("outgain", "Output gain", -24.f, 24.f, 0.f, 1.f, 0.1f);
@@ -82,6 +82,7 @@ TitMbProcessor::TitMbProcessor()
       apvts (*this, nullptr, "TITMB", createLayout())
 {
     for (auto& g : grDb) g = 0.f;
+    linWorker.startThread();
     // preset de arranque elegido por el usuario (si no hay ninguno, arranca sin bandas)
     const auto sp = settingStr ("startupPreset", "");
     if (sp.isNotEmpty()) loadPreset (sp);
@@ -105,17 +106,40 @@ void TitMbProcessor::prepareToPlay (double sr, int bs)
 // ------------------------------------------------------------------ DSP
 void TitMbProcessor::ensureLinear (const titmb::Params& p)
 {
+    // el diseno de las IR (pesado) se hace en un hilo aparte; en el hilo de audio solo se entregan las IR ya listas (sin saltos al arrastrar)
     bool same = (linNSeg == p.nBands);
-    for (int i = 0; same && i < p.nBands - 1; ++i) same = std::abs (linXo[i] - p.xover[i]) < 1e-9 && linXs[i] == p.xslope[i];
-    if (same) return;
-    linNSeg = p.nBands; for (int i = 0; i < p.nBands - 1; ++i) { linXo[i] = p.xover[i]; linXs[i] = p.xslope[i]; }
-    auto irs = titmb::designLinearBands (sampleRate, p.nBands, p.xover, p.xslope, kLinN);
-    for (int k = 0; k < p.nBands; ++k)
+    for (int i = 0; same && i < p.nBands - 1; ++i) same = std::abs (linXo[i] - p.xover[i]) < 1e-9 && std::abs (linXs[i] - p.xslope[i]) < 1e-9;
+    if (! same)
+    {
+        linNSeg = p.nBands; for (int i = 0; i < p.nBands - 1; ++i) { linXo[i] = p.xover[i]; linXs[i] = p.xslope[i]; }
+        { const juce::SpinLock::ScopedLockType sl (linLock); linReq.nSeg = p.nBands; for (int i = 0; i < p.nBands - 1; ++i) { linReq.xo[i] = p.xover[i]; linReq.xs[i] = p.xslope[i]; } linReq.serial++; }
+        linWorker.notify();
+    }
+    // si hay IR nuevas listas, cargarlas (la convolucion de JUCE hace el cambio con un cruce suave)
+    std::vector<std::vector<float>> ready; { const juce::SpinLock::ScopedTryLockType tl (linLock); if (tl.isLocked() && linDone.serial != linApplied) { ready.swap (linDone.irs); linApplied = linDone.serial; } }
+    for (size_t k = 0; k < ready.size() && k < (size_t) titmb::kMaxBands; ++k)
         for (int c = 0; c < 2; ++c)
         {
-            juce::AudioBuffer<float> ir (1, kLinN); std::copy (irs[(size_t) k].begin(), irs[(size_t) k].end(), ir.getWritePointer (0));
+            juce::AudioBuffer<float> ir (1, kLinN); std::copy (ready[k].begin(), ready[k].end(), ir.getWritePointer (0));
             linConv[k][c]->loadImpulseResponse (std::move (ir), sampleRate, juce::dsp::Convolution::Stereo::no, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
         }
+}
+
+void TitMbProcessor::LinWorker::run()
+{
+    while (! threadShouldExit())
+    {
+        wait (-1); if (threadShouldExit()) break;
+        for (;;)   // diseña siempre la ultima peticion; pausa corta para no saturar mientras se arrastra
+        {
+            Req r; { const juce::SpinLock::ScopedLockType sl (o.linLock); r = o.linReq; }
+            if (r.serial == o.linBuiltSerial) break;
+            auto irs = titmb::designLinearBands (o.sampleRate, r.nSeg, r.xo, r.xs, kLinN);
+            { const juce::SpinLock::ScopedLockType sl (o.linLock); o.linDone.irs = std::move (irs); o.linDone.serial = r.serial; }
+            o.linBuiltSerial = r.serial;
+            wait (30); if (threadShouldExit()) return;
+        }
+    }
 }
 
 int TitMbProcessor::buildEngineParams (Params& p, int* segToSlot) const
@@ -127,7 +151,7 @@ int TitMbProcessor::buildEngineParams (Params& p, int* segToSlot) const
         { double lo = rp (bandId (s, "lo"))->load(), hi = rp (bandId (s, "hi"))->load(); if (hi < lo) std::swap (lo, hi); act[na++] = { s, lo, hi }; }
     std::sort (act, act + na, [] (const Slot& a, const Slot& b) { return a.lo < b.lo; });
 
-    p.slope = (int) rp ("slope")->load(); p.dryWet = rp ("drywet")->load(); p.autogain = rp ("autogain")->load() > 0.5f; p.outGainDb = rp ("outgain")->load();
+    p.slope = (double) rp ("slope")->load(); p.dryWet = rp ("drywet")->load(); p.autogain = rp ("autogain")->load() > 0.5f; p.outGainDb = rp ("outgain")->load();
     const bool lookOn = rp ("lookon")->load() > 0.5f;
     int ns = 0; double cur = 0.0;     // cur = limite superior del ultimo segmento (0 = desde el principio)
     auto addFiller = [&] (double top) {
@@ -157,10 +181,10 @@ int TitMbProcessor::buildEngineParams (Params& p, int* segToSlot) const
     p.nBands = ns;
     for (int i = 0; i + 1 < ns; ++i)      // pendiente de cada crossover: borde alto de la banda de abajo, o borde bajo de la de arriba
     {
-        int sl = p.slope;
-        if (segToSlot[i] >= 0) sl = (int) rp (bandId (segToSlot[i], "shi"))->load();
-        else if (segToSlot[i + 1] >= 0) sl = (int) rp (bandId (segToSlot[i + 1], "slo"))->load();
-        p.xslope[i] = juce::jlimit (0, 3, sl);
+        double sl = p.slope;
+        if (segToSlot[i] >= 0) sl = (double) rp (bandId (segToSlot[i], "shi"))->load();
+        else if (segToSlot[i + 1] >= 0) sl = (double) rp (bandId (segToSlot[i + 1], "slo"))->load();
+        p.xslope[i] = juce::jlimit (24.0, 96.0, sl);
     }
     return ns;
 }
