@@ -426,11 +426,20 @@ void TitMbEditor::pushChain (int sl, double edge, bool touching, bool downward)
     }
 }
 
+// numeros de dB: negro y en negrita, con un halo claro para que destaquen sobre cualquier fondo
+static void dbText (juce::Graphics& g, const juce::String& s, int x, int y, int w, int h)
+{
+    g.setFont (juce::FontOptions (12.f, juce::Font::bold));
+    g.setColour (juce::Colours::white.withAlpha (0.55f));
+    for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) if (dx != 0 || dy != 0) g.drawText (s, x + dx, y + dy, w, h, juce::Justification::centredRight);
+    g.setColour (juce::Colours::black); g.drawText (s, x, y, w, h, juce::Justification::centredRight);
+}
+
 bool TitMbEditor::freeBar (float& xl, float& xh, float& y) const
 {   // barra del side chain libre (abajo del display): extremos = frecuencia baja y alta del filtro
     if (selected < 0 || proc.getParam (bandId (selected, "free")) < 0.5f) return false;
     const double fc = proc.getParam (bandId (selected, "freef")), q = std::max (0.1, (double) proc.getParam (bandId (selected, "freeq"))), h = std::pow (2.0, 0.5 / q);
-    xl = freqToX (std::max (20.0, fc / h)); xh = freqToX (std::min (20000.0, fc * h)); y = dispArea().getBottom() - 16.f; return true;
+    xl = freqToX (std::max (20.0, fc / h)); xh = freqToX (std::min (20000.0, fc * h)); y = std::min (dispArea().getBottom() - 16.f, (float) panel.getY() - 14.f); return true;   // siempre por encima del panel
 }
 
 void TitMbEditor::takeSnap()
@@ -632,8 +641,8 @@ void TitMbEditor::paint (juce::Graphics& g)
       g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (t, cx - 20, (int) d.getBottom() - 19, 40, 16, juce::Justification::centred); }
     for (int i = -4; i <= 4; ++i)
     { const double v = i * gScale / 4.0; const float y = gainToY (v); g.setColour (juce::Colour (0x18ffffff)); g.drawHorizontalLine ((int) y, d.getX(), d.getRight());
-      g.setColour (juce::Colour (0xffe8a530).withAlpha (0.85f)); g.drawText ((v > 0 ? "+" : "") + juce::String (v, gScale < 6 ? 1 : 0), (int) d.getRight() - 90, (int) y - 7, 32, 14, juce::Justification::centredRight); }
-    for (int db = 0; db >= -100; db -= 10) { g.setColour (juce::Colour (0x99a0a0aa)); g.drawText (juce::String (db), (int) d.getRight() - 38, (int) dbToY (db) - 7, 34, 14, juce::Justification::centredRight); }
+      dbText (g, (v > 0 ? "+" : "") + juce::String (v, gScale < 6 ? 1 : 0), (int) d.getRight() - 90, (int) y - 7, 32, 14); }
+    for (int db = 0; db >= -100; db -= 10) dbText (g, juce::String (db), (int) d.getRight() - 38, (int) dbToY (db) - 7, 34, 14);
 
     drawAnalyzer (g, d);
 
