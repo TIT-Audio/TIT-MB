@@ -64,4 +64,9 @@ int main(){ const double fs=48000;
     chk("audicion banda alta, 1 kHz (pico)",a,0.5,0.02);
     std::vector<float> L2(N),R2(N); for(int i=0;i<N;++i){ L2[i]=R2[i]=0.5f*std::sin(2*kPi*100*i/fs); } Engine e2; e2.prepare(fs); e2.process(L2.data(),R2.data(),nullptr,nullptr,N,q);
     double b=0; for(int i=24000;i<N;++i) b+=L2[i]*L2[i]; b=std::sqrt(b/24000)*1.41421356; chk("audicion banda alta, 100 Hz (< 0.01 => 1 si cumple)",b<0.01?1.0:0.0,1.0,1e-9); }
+  // 8) enlace estereo medido en el original: L -10 dB / R -40 dB, umbral -30, rango 30, 4:1; enlace 0 -> R intacto, 50 -> R baja ~10,6 dB, 100 -> R baja ~14,9 dB
+  for(int lk : {0,50,100}){ Engine e; e.prepare(fs); Params q; q.nBands=1; q.slope=1; q.phaseMode=2; q.band[0].active=true; q.band[0].bypass=false; q.band[0].dyn.thr=-30; q.band[0].dyn.rangeDb=30; q.band[0].stereoLink=lk; q.band[0].lookaheadMs=1;
+    int N=48000*6; std::vector<float> L(N),R(N); for(int i=0;i<N;++i){ double s=std::sin(2*kPi*1000*i/fs); L[i]=0.316228*s; R[i]=0.01*s; }
+    e.process(L.data(),R.data(),nullptr,nullptr,N,q); double b=0; for(int i=24000;i<N-24000;++i) b+=R[i]*R[i]; b=20*std::log10(std::sqrt(b/(N-48000))*1.41421356);
+    const double ex = lk==0 ? -40.0 : (lk==50 ? -50.60 : -54.87); chk(lk==0?"enlace 0: R (dB)":(lk==50?"enlace 50: R (dB)":"enlace 100: R (dB)"),b,ex,0.6); }
   printf(fails?"HAY FALLOS\\n":"todo OK\\n"); return fails?1:0; }
