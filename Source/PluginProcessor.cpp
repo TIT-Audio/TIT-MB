@@ -42,12 +42,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "lo"), n + "Low freq", 20.f, 20000.f, defLo[s], 0.3f);
         F (bandId (s, "hi"), n + "High freq", 20.f, 20000.f, defHi[s], 0.3f);
         C (bandId (s, "type"), n + "Type", { "Compress down", "Compress up", "Expand down", "Expand up" }, 0);
-        F (bandId (s, "thr"), n + "Threshold", -90.f, 0.f, -30.f, 1.f, 0.1f);
-        F (bandId (s, "range"), n + "Range", 0.f, 60.f, 12.f, 1.f, 0.1f);
-        F (bandId (s, "ratio"), n + "Ratio", 1.f, 100.f, 3.f, 0.35f, 0.01f);
-        F (bandId (s, "knee"), n + "Knee", 0.f, 30.f, 6.f, 1.f, 0.1f);
-        F (bandId (s, "att"), n + "Attack", 0.05f, 500.f, 10.f, 0.35f, 0.01f);
-        F (bandId (s, "rel"), n + "Release", 5.f, 5000.f, 120.f, 0.35f, 0.1f);
+        F (bandId (s, "thr"), n + "Threshold", -90.f, 0.f, -18.f, 1.f, 0.1f);
+        F (bandId (s, "range"), n + "Range", 0.f, 30.f, 6.f, 1.f, 0.1f);
+        F (bandId (s, "ratio"), n + "Ratio", 1.f, 100.f, 4.f, 0.35f, 0.01f);   // 100 = infinito
+        F (bandId (s, "knee"), n + "Knee", 0.f, 72.f, 24.f, 1.f, 0.1f);
+        F (bandId (s, "att"), n + "Attack", 0.f, 100.f, 20.f, 1.f, 0.1f);
+        F (bandId (s, "rel"), n + "Release", 0.f, 100.f, 20.f, 1.f, 0.1f);
         F (bandId (s, "gain"), n + "Output", -30.f, 30.f, 0.f, 1.f, 0.1f);
         B (bandId (s, "mute"), n + "Mute", false);
         B (bandId (s, "solo"), n + "Solo", false);
@@ -60,7 +60,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         B (bandId (s, "free"), n + "Free sidechain", false);
         F (bandId (s, "freef"), n + "Free SC freq", 20.f, 20000.f, 1000.f, 0.3f);
         F (bandId (s, "freeq"), n + "Free SC Q", 0.1f, 10.f, 1.f, 0.5f);
-        F (bandId (s, "look"), n + "Lookahead", 0.f, 20.f, 0.f, 1.f, 0.1f);
+        F (bandId (s, "look"), n + "Lookahead", 0.f, 20.f, 1.f, 1.f, 0.1f);
     }
     C ("slope", "Crossover slope", { "24 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct" }, 0);
     F ("drywet", "Dry/Wet", 0.f, 100.f, 100.f, 1.f, 1.f);
@@ -115,8 +115,8 @@ int TitMbProcessor::buildEngineParams (Params& p, int* segToSlot) const
         BandParams& b = p.band[ns]; b = BandParams(); b.active = true;
         b.mute = rp (bandId (s, "mute"))->load() > 0.5f; b.solo = rp (bandId (s, "solo"))->load() > 0.5f; b.bypass = rp (bandId (s, "byp"))->load() > 0.5f;
         b.dyn.type = (int) rp (bandId (s, "type"))->load(); b.dyn.thr = rp (bandId (s, "thr"))->load(); b.dyn.rangeDb = rp (bandId (s, "range"))->load();
-        b.dyn.ratio = rp (bandId (s, "ratio"))->load(); b.dyn.knee = rp (bandId (s, "knee"))->load();
-        b.dyn.attackMs = rp (bandId (s, "att"))->load(); b.dyn.releaseMs = rp (bandId (s, "rel"))->load(); b.dyn.gainDb = rp (bandId (s, "gain"))->load();
+        b.dyn.ratio = rp (bandId (s, "ratio"))->load() >= 99.9f ? 1.0e6 : (double) rp (bandId (s, "ratio"))->load(); b.dyn.knee = rp (bandId (s, "knee"))->load();
+        b.dyn.attackPct = rp (bandId (s, "att"))->load(); b.dyn.releasePct = rp (bandId (s, "rel"))->load(); b.dyn.gainDb = rp (bandId (s, "gain"))->load();
         b.chMode = (int) rp (bandId (s, "ch"))->load(); b.stereoLink = rp (bandId (s, "link"))->load(); b.scSource = (int) rp (bandId (s, "sc"))->load();
         b.scHp = rp (bandId (s, "schp"))->load(); b.scLp = rp (bandId (s, "sclp"))->load();
         b.freeSc = rp (bandId (s, "free"))->load() > 0.5f; b.freeFreq = rp (bandId (s, "freef"))->load(); b.freeQ = rp (bandId (s, "freeq"))->load();

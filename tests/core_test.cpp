@@ -23,19 +23,22 @@ int main(){ const double fs=48000;
       e.process(L.data(),R.data(),nullptr,nullptr,N,p);
       double in=10*std::log10(0.1*0.1/2); worst=std::max(worst,std::fabs(rmsDb(L,48000,N)-in)); }
     char n[80]; snprintf(n,80,"suma plana 13 segmentos pendiente %d: error max (dB)",slope); chk(n,worst,0.0,0.05); }
-  // 2) curva estatica
-  { DynParams d; d.type=CompDown; d.thr=-20; d.ratio=4; d.knee=0; chk("comp abajo: -8 dB sobre umbral, 4:1",staticGain(d,-12),-6.0,1e-6);
-    d.type=ExpUp; d.ratio=2; chk("exp arriba 2:1: +6 dB sobre umbral",staticGain(d,-14),6.0,1e-6);
-    d.type=CompUp; d.thr=-30; d.ratio=3; d.rangeDb=24; chk("comp arriba 3:1: -9 dB bajo umbral",staticGain(d,-39),6.0,1e-6);
-    d.type=ExpDown; d.thr=-40; d.ratio=2; chk("exp abajo 2:1: -10 dB bajo umbral",staticGain(d,-50),-10.0,1e-6);
+  // 2) curva estatica (valores medidos en el multibanda de referencia: umbral -30, rodilla dura salvo indicacion)
+  { DynParams d; d.type=CompDown; d.thr=-30; d.ratio=4; d.knee=0; d.rangeDb=30; chk("comp abajo 4:1: entrada 0 dB -> -22.5 (medido -22.500)",staticGain(d,0),-22.5,1e-6);
+    d.knee=24; chk("comp abajo, rodilla 24 dB, en el umbral (medido -2.251)",staticGain(d,-30),-2.25,1e-6);
+    d.knee=0; d.type=ExpDown; chk("exp abajo 4:1: 3 dB bajo umbral (medido -7.487)",staticGain(d,-33),-7.5,1e-6);
+    d.ratio=2; chk("exp abajo 2:1: 3 dB bajo umbral (medido -2.497)",staticGain(d,-33),-2.5,1e-6);
+    d.ratio=8; chk("exp abajo 8:1: 3 dB bajo umbral (medido -17.434)",staticGain(d,-33),-17.5,0.2);
+    d.ratio=4; d.type=CompUp; chk("comp arriba 4:1: 3 dB bajo umbral (medido +7.495)",staticGain(d,-33),7.5,1e-6);
+    d.type=ExpUp; chk("exp arriba 4:1: 3 dB sobre umbral (medido +2.253)",staticGain(d,-27),2.25,1e-6);
     d.type=CompDown; d.thr=-20; d.ratio=100; d.rangeDb=6; chk("rango limita la reduccion a 6 dB",staticGain(d,0),-6.0,1e-6); }
   // 3) compresion real: tono de 1 kHz por la banda, nivel estable
   { Engine e; e.prepare(fs); Params p; p.nBands=3; p.xover[0]=300; p.xover[1]=3000; p.slope=1; for(int k=0;k<3;++k) p.band[k].dyn.thr=20;
-    p.band[1].dyn.type=CompDown; p.band[1].dyn.thr=-30; p.band[1].dyn.ratio=4; p.band[1].dyn.knee=0; p.band[1].dyn.attackMs=1; p.band[1].dyn.releaseMs=50;
+    p.band[1].dyn.type=CompDown; p.band[1].dyn.thr=-30; p.band[1].dyn.ratio=4; p.band[1].dyn.knee=0; p.band[1].dyn.attackPct=0; p.band[1].dyn.releasePct=0; p.band[1].dyn.rangeDb=30;
     const int N=96000; std::vector<float> L(N),R(N); const double A=std::pow(10,-18.0/20)*std::sqrt(2.0); for(int i=0;i<N;++i) L[i]=R[i]=(float)(A*std::sin(2*kPi*1000*i/fs));
     e.process(L.data(),R.data(),nullptr,nullptr,N,p); double outLev=rmsDb(L,48000,N);
-    // entrada -18 dB rms por canal (potencia conjunta) ; 12 dB sobre umbral -> reduce 9 dB -> sale -27
-    chk("compresion 1 kHz (-18 in, thr -30, 4:1): nivel de salida",outLev,-27.0,0.6); }
+    // seno de -18 dB rms = -15 dB de pico; umbral -30: 15 dB sobre umbral -> reduce 11.25 dB -> sale -29.25 dB rms
+    chk("compresion 1 kHz (-15 dB pico, thr -30, 4:1): nivel de salida",outLev,-29.25,0.4); }
   // 4) latencia por lookahead y alineacion seco/humedo
   { Engine e; e.prepare(fs); Params p; p.nBands=2; for(int k=0;k<2;++k) p.band[k].dyn.thr=20; p.band[0].lookaheadMs=5; chk("latencia (muestras) 5 ms",e.latencySamples(p),240,1); }
   printf(fails?"HAY FALLOS\\n":"todo OK\\n"); return fails?1:0; }

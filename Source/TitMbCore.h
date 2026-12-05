@@ -71,7 +71,7 @@ struct Splitter {
 enum DynType { CompDown = 0, CompUp = 1, ExpDown = 2, ExpUp = 3 };
 
 struct DynParams {
-    int type = CompDown; double thr = -20, ratio = 2, knee = 6, attackMs = 10, releaseMs = 100, rangeDb = 24, gainDb = 0;
+    int type = CompDown; double thr = -18, ratio = 4, knee = 24, attackPct = 20, releasePct = 20, rangeDb = 6, gainDb = 0;   // ataque/release en % como el original medido
 };
 
 // Ganancia estatica en dB (negativa = reduce, positiva = sube) para un nivel de entrada L (dB)
@@ -86,21 +86,30 @@ inline double staticGain (const DynParams& p, double L)
         if (2 * x > K) return x * slope;
         double t = x + K / 2; return slope * t * t / (2 * K);
     };
+    // Medido en el multibanda de referencia (ratio 4:1): por encima del umbral la pendiente de ganancia es 1-1/R (comp. abajo y exp. arriba);
+    // por debajo es 5/6*(R-1) (comp. arriba y exp. abajo). Rodilla cuadratica centrada, ancho = knee.
+    const double sAbove = 1.0 - 1.0 / R, sBelow = (5.0 / 6.0) * (R - 1.0);
     switch (p.type) {
-        case CompDown: g = -soft (L - T, 1.0 - 1.0 / R); break;        // por encima del umbral sube menos
-        case ExpUp:    g = +soft (L - T, R - 1.0); break;              // por encima del umbral sube mas
-        case CompUp:   g = +soft (T - L, 1.0 - 1.0 / R); break;        // por debajo del umbral se acerca
-        case ExpDown:  g = -soft (T - L, R - 1.0); break;              // por debajo del umbral baja mas
+        case CompDown: g = -soft (L - T, sAbove); break;
+        case ExpUp:    g = +soft (L - T, sAbove); break;
+        case CompUp:   g = +soft (T - L, sBelow); break;
+        case ExpDown:  g = -soft (T - L, sBelow); break;
     }
     return std::max (-rng, std::min (rng, g));
 }
 
-struct EnvFollower {   // suaviza el efecto (|ganancia|) con ataque (mas efecto) y release (menos efecto)
-    double g = 0;
-    inline double process (double target, double aCoef, double rCoef) { double mag = std::fabs (g), tm = std::fabs (target);
-        // signo del efecto lo da el target; el suavizado actua sobre la magnitud hacia el target
-        double c = (tm > mag) ? aCoef : rCoef; g = target + c * (g - target); return g; }
-    void reset() { g = 0; }
+// Ataque: un polo (constante 0,94 ms al 0 % ... 256 ms al 100 %). Release: dos etapas en cascada (medido): 110 ms ... 1,3 s.
+inline double attackTauMs (double pct) { return 0.94 * std::exp (0.056 * pct); }
+inline double releaseTau1Ms (double pct) { return std::exp (4.70 - 0.0081 * pct + 0.00033 * pct * pct); }
+inline double releaseTau2Ms (double pct) { const double s = std::min (1.0, pct / 50.0); return releaseTau1Ms (pct) * s * s; }
+
+struct EnvFollower {   // suaviza el efecto (ganancia en dB) hacia el objetivo
+    double g1 = 0, g2 = 0;
+    inline double process (double target, double aCoef, double rCoef1, double rCoef2) {
+        const double c = (std::fabs (target) > std::fabs (g1)) ? aCoef : rCoef1; g1 = target + c * (g1 - target);
+        if (std::fabs (g1) >= std::fabs (g2)) g2 = g1; else g2 = g1 + rCoef2 * (g2 - g1);
+        return g2; }
+    void reset() { g1 = g2 = 0; }
 };
 
 inline double msToCoef (double ms, double fs) { return ms <= 0.0001 ? 0.0 : std::exp (-1.0 / (0.001 * ms * fs)); }
@@ -117,7 +126,7 @@ struct BandParams {
     int scSource = 0;          // 0 interno, 1 externo
     double scHp = 0, scLp = 0; // filtro paso banda del detector dentro de la banda (0 = sin filtro)
     bool freeSc = false; double freeFreq = 1000, freeQ = 1.0;   // sidechain libre: el detector escucha otra frecuencia
-    double lookaheadMs = 0;    // 0..20
+    double lookaheadMs = 1;    // 0..20
 };
 
 struct Params {
@@ -159,9 +168,9 @@ public:
         for (int c = 0; c < 2; ++c) { sp[c].setup (nb, p.xover, p.slope); spExt[c].setup (nb, p.xover, p.slope); }
         bool anySolo = false, needExt = false;
         for (int i = 0; i < nb; ++i) { anySolo |= p.band[i].solo; needExt |= (p.band[i].scSource == 1 && eL != nullptr); }
-        double cA[kMaxBands], cR[kMaxBands];
+        double cA[kMaxBands], cR[kMaxBands], cR2[kMaxBands];
         for (int i = 0; i < nb; ++i) {
-            cA[i] = msToCoef (p.band[i].dyn.attackMs, fs); cR[i] = msToCoef (p.band[i].dyn.releaseMs, fs);
+            cA[i] = msToCoef (attackTauMs (p.band[i].dyn.attackPct), fs); cR[i] = msToCoef (releaseTau1Ms (p.band[i].dyn.releasePct), fs); cR2[i] = msToCoef (releaseTau2Ms (p.band[i].dyn.releasePct), fs);
             BandState& st = bs[(size_t) i]; const BandParams& bp = p.band[i];
             if (bp.scHp != st.lastHp) { st.lastHp = bp.scHp; for (int c = 0; c < 2; ++c) { st.hp[c] = bp.scHp > 0 ? Biquad::highpass (fs, std::min (bp.scHp, 0.45 * fs), 0.7071) : Biquad(); } }
             if (bp.scLp != st.lastLp) { st.lastLp = bp.scLp; for (int c = 0; c < 2; ++c) { st.lp[c] = bp.scLp > 0 ? Biquad::lowpass (fs, std::min (bp.scLp, 0.45 * fs), 0.7071) : Biquad(); } }
@@ -194,7 +203,7 @@ public:
                     if (bp.freeSc) { const double mono = 0.5 * (xl + xr); dsig[0] = st.fr[0].process (mono); dsig[1] = st.fr[1].process (mono); }
                     else { for (int c = 0; c < 2; ++c) { double d = dsig[c]; if (bp.scHp > 0) d = st.hp[c].process (d); if (bp.scLp > 0) d = st.lp[c].process (d); dsig[c] = d; } }
                     double lv[2];
-                    for (int c = 0; c < 2; ++c) { st.pw[c] = pwA * st.pw[c] + (1 - pwA) * dsig[c] * dsig[c]; lv[c] = 10.0 * std::log10 (st.pw[c] + 1e-18); }
+                    for (int c = 0; c < 2; ++c) { st.pw[c] = pwA * st.pw[c] + (1 - pwA) * dsig[c] * dsig[c]; lv[c] = 10.0 * std::log10 (2.0 * st.pw[c] + 1e-18); }   // nivel = pico equivalente de un seno (RMS + 3 dB), como el original medido
                     // el nivel del par es la potencia media de los dos canales (L/R) o del canal elegido (M/S, un solo canal)
                     double ef[2];
                     if (bp.chMode == 1) ef[0] = ef[1] = lv[0];
@@ -204,7 +213,7 @@ public:
                     else { const double link = std::max (0.0, std::min (100.0, bp.stereoLink)) * 0.01; const double mx = std::max (lv[0], lv[1]);
                            ef[0] = link * mx + (1 - link) * lv[0]; ef[1] = link * mx + (1 - link) * lv[1]; }
                     double gl[2];
-                    for (int c = 0; c < 2; ++c) { const double target = staticGain (bp.dyn, ef[c]); gl[c] = db2lin (st.env[c].process (target, cA[k], cR[k]) + bp.dyn.gainDb); }
+                    for (int c = 0; c < 2; ++c) { const double target = staticGain (bp.dyn, ef[c]); gl[c] = db2lin (st.env[c].process (target, cA[k], cR[k], cR2[k]) + bp.dyn.gainDb); }
                     if (bp.chMode == 0) { out[0] = au[0] * gl[0]; out[1] = au[1] * gl[1]; }
                     else if (bp.chMode == 1) { out[0] = au[0] * gl[0]; }
                     else if (bp.chMode == 2) { out[1] = au[1] * gl[1]; }
@@ -223,7 +232,7 @@ public:
         }
     }
     // reduccion/ganancia actual (dB) de la banda, canal izquierdo, para dibujar
-    double lastGainDb (int k) const { return bs[(size_t) k].env[0].g; }
+    double lastGainDb (int k) const { return bs[(size_t) k].env[0].g2; }
 private:
     double fs = 48000; int maxDelay = 1; Splitter sp[2], spExt[2]; BandState bs[kMaxBands]; DelayLine dryDl[2];
     double agIn = 1e-9, agOut = 1e-9, agGain = 1.0;
