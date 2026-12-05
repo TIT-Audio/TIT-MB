@@ -373,6 +373,17 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
             }
         }
     }
+    {   // curva del rango de una banda: pinchar y arrastrar hacia arriba/abajo cambia el rango
+        const int sb = slotAt (pt.x);
+        if (sb >= 0)
+        {
+            const int ty = (int) proc.getParam (bandId (sb, "type")); const double rg = proc.getParam (bandId (sb, "range")) * ((ty == 0 || ty == 2) ? -1.0 : 1.0);
+            const double G = std::pow (10.0, rg / 20.0), mg = bandMag (sb, xToFreq (pt.x));
+            const float cy = gainToY (20.0 * std::log10 (std::max (1e-4, 1.0 + (G - 1.0) * mg)));
+            if (std::abs (pt.y - cy) < 9.f && std::abs (pt.y - zeroY()) > 6.f)
+            { selectBand (sb); drag = RangeDrag; dragSlot = sb; dragRange0 = proc.getParam (bandId (sb, "range")); dragStartY = (int) pt.y; dragUndone = false; return; }
+        }
+    }
     const int s = slotAt (pt.x);
     if (s >= 0) { selectBand (s); return; }
     if (selected >= 0) selectBand (-1); else createBandAt (xToFreq (pt.x));
@@ -395,10 +406,20 @@ void TitMbEditor::setEdgeSlope (int slot, bool hiEdge, int idx)
     slopeTipSlot = slot; slopeTipHi = hiEdge; slopeTipIdx = idx;
 }
 
+void TitMbEditor::applyRangeDrag (const juce::MouseEvent& e)
+{   // el rango sigue al raton sobre la escala de dB (hacia abajo = mas reduccion en los tipos "down")
+            const int ty = (int) proc.getParam (bandId (dragSlot, "type")); const double sgn = (ty == 0 || ty == 2) ? -1.0 : 1.0;
+            const double dB = (dragStartY - e.position.y) / (0.28 * dispArea().getHeight()) * gScale;
+            const float r = juce::jlimit (0.f, 60.f, (float) (dragRange0 + sgn * dB)); proc.setParam (bandId (dragSlot, "range"), r);
+            if (TitMbProcessor::settingInt ("autoscale", 0) == 1) { static const double sc[6] = { 3, 6, 12, 18, 24, 36 }; for (double v : sc) if (v >= r) { if (v > gScale) gScale = v; break; } }
+            tipText = "Band " + juce::String (dragSlot + 1) + " Range " + juce::String ((float) (sgn * r), 2) + " dB"; tipX = freqToX (std::sqrt (lo (dragSlot) * hi (dragSlot)));
+}
+
 void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
 {
     if (drag == NoDrag || dragSlot < 0) return;
     if (! dragUndone) { proc.pushUndo(); dragUndone = true; }
+    if (drag == RangeDrag) { applyRangeDrag (e); layoutPanel(); repaint(); return; }
     if (dragSlope && (drag == EdgeLo || drag == EdgeHi)) { setEdgeSlope (dragSlot, drag == EdgeHi, slope0 + (int) std::lround ((dragStartY - e.position.y) / 24.0)); repaint(); }
     const auto d = dispArea(); const float x = e.position.x;
     double prevHi = 20.0, nextLo = 20000.0;
@@ -409,13 +430,7 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
         const double oct = (e.position.x - e.getMouseDownPosition().x) / (double) d.getWidth() * std::log2 (1000.0);
         double f = std::pow (2.0, oct); f = juce::jlimit (prevHi / dragLo0, nextLo / dragHi0, f);
         proc.setParam (key ("lo"), (float) (dragLo0 * f)); proc.setParam (key ("hi"), (float) (dragHi0 * f));
-        {   // el rango sigue al raton sobre la escala de dB (arrastrar hacia abajo = mas reduccion en los tipos "down")
-            const int ty = (int) proc.getParam (bandId (dragSlot, "type")); const double sgn = (ty == 0 || ty == 2) ? -1.0 : 1.0;
-            const double dB = (dragStartY - e.position.y) / (0.28 * d.getHeight()) * gScale;
-            const float r = juce::jlimit (0.f, 60.f, (float) (dragRange0 + sgn * dB)); proc.setParam (key ("range"), r);
-            if (TitMbProcessor::settingInt ("autoscale", 0) == 1) { static const double sc[6] = { 3, 6, 12, 18, 24, 36 }; for (double v : sc) if (v >= r) { if (v > gScale) gScale = v; break; } }
-            tipText = "Band " + juce::String (dragSlot + 1) + " Range " + juce::String ((float) (sgn * r), 2) + " dB"; tipX = freqToX (std::sqrt (lo (dragSlot) * hi (dragSlot)));
-        }
+        applyRangeDrag (e);
         layoutPanel();
     }
     else if (drag == EdgeLo)
