@@ -56,4 +56,12 @@ int main(){ const double fs=48000;
     e.process(L.data(),R.data(),nullptr,nullptr,48000,q);
     double w=0; for(int i=24000;i<48000;++i) w=std::max(w,(double)std::fabs(L[i]-L0[i])); chk("fase dinamica sin accion: error max vs entrada",w,0.0,1e-4);
     chk("fase dinamica: latencia (muestras)",e.latencySamples(q),0.0,0.5); }
+  // 7) audicion: con audSeg la salida es la senal de la banda elegida (el seno de 1 kHz pasa, el de 100 Hz casi no)
+  { Engine e; e.prepare(fs); Params q; q.nBands=2; q.xover[0]=500; q.slope=1; q.phaseMode=2; q.audSeg=1;
+    for(int k=0;k<2;++k){ q.band[k].active=true; q.band[k].bypass=false; q.band[k].dyn.thr=20; q.band[k].lookaheadMs=0; }
+    int N=48000; std::vector<float> L(N),R(N); for(int i=0;i<N;++i){ L[i]=R[i]=0.5f*std::sin(2*kPi*1000*i/fs); }
+    e.process(L.data(),R.data(),nullptr,nullptr,N,q); double a=0; for(int i=24000;i<N;++i) a+=L[i]*L[i]; a=std::sqrt(a/24000)*1.41421356;
+    chk("audicion banda alta, 1 kHz (pico)",a,0.5,0.02);
+    std::vector<float> L2(N),R2(N); for(int i=0;i<N;++i){ L2[i]=R2[i]=0.5f*std::sin(2*kPi*100*i/fs); } Engine e2; e2.prepare(fs); e2.process(L2.data(),R2.data(),nullptr,nullptr,N,q);
+    double b=0; for(int i=24000;i<N;++i) b+=L2[i]*L2[i]; b=std::sqrt(b/24000)*1.41421356; chk("audicion banda alta, 100 Hz (< 0.01 => 1 si cumple)",b<0.01?1.0:0.0,1.0,1e-9); }
   printf(fails?"HAY FALLOS\\n":"todo OK\\n"); return fails?1:0; }

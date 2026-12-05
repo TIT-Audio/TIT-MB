@@ -134,6 +134,7 @@ struct Params {
     BandParams band[kMaxBands];
     double dryWet = 100; bool autogain = false; double outGainDb = 0;
     int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR), 2 dinamica (sin latencia: entrada + suma de (ganancia-1)*banda)
+    int audSeg = -1;         // audicion: segmento cuya senal de deteccion (con sus filtros de sidechain) se escucha en lugar de la salida
     int linDelay = 0;        // retardo (muestras) de las bandas lineales
 };
 
@@ -184,6 +185,7 @@ public:
         const double agC = std::exp (-1.0 / (1.5 * fs));
         for (int i = 0; i < n; ++i)
         {
+            double audL = 0, audR = 0;
             const double xl = L[i], xr = R[i], el = (needExt && eL) ? eL[i] : 0.0, er = (needExt && eR) ? eR[i] : (needExt && eL ? el : 0.0);
             double bl[kMaxBands], br[kMaxBands], ebl[kMaxBands] = {}, ebr[kMaxBands] = {};
             if (p.phaseMode == 1 && linBands != nullptr) { for (int k = 0; k < nb; ++k) { bl[k] = linBands[2 * k][i]; br[k] = linBands[2 * k + 1][i]; } }
@@ -206,6 +208,7 @@ public:
                     if (bp.chMode >= 3) { dsig[0] = 0.5 * (det[0] + det[1]); dsig[1] = 0.5 * (det[0] - det[1]); asig[0] = 0.5 * (au[0] + au[1]); asig[1] = 0.5 * (au[0] - au[1]); }
                     if (bp.freeSc) { const double mono = 0.5 * (xl + xr); dsig[0] = st.fr[0].process (mono); dsig[1] = st.fr[1].process (mono); }
                     else { for (int c = 0; c < 2; ++c) { double d = dsig[c]; if (bp.scHp > 0) d = st.hp[c].process (d); if (bp.scLp > 0) d = st.lp[c].process (d); dsig[c] = d; } }
+                    if (k == p.audSeg) { audL = dsig[0]; audR = dsig[1]; }
                     double lv[2];
                     for (int c = 0; c < 2; ++c) { st.pw[c] = pwA * st.pw[c] + (1 - pwA) * dsig[c] * dsig[c]; lv[c] = 10.0 * std::log10 (2.0 * st.pw[c] + 1e-18); }   // nivel = pico equivalente de un seno (RMS + 3 dB), como el original medido
                     // el nivel del par es la potencia media de los dos canales (L/R) o del canal elegido (M/S, un solo canal)
@@ -232,6 +235,7 @@ public:
             if (p.phaseMode == 2) { sumL += dryDl[0].tap (Ltot); sumR += dryDl[1].tap (Ltot); }
             const double dl = dryDl[0].tap (Ltot), dr = dryDl[1].tap (Ltot);
             double ol = sumL * wet + dl * (1 - wet), orr = sumR * wet + dr * (1 - wet);
+            if (p.audSeg >= 0 && p.audSeg < nb) { ol = audL; orr = audR; }
             if (p.autogain) { agIn = agC * agIn + (1 - agC) * (dl * dl + dr * dr); agOut = agC * agOut + (1 - agC) * (ol * ol + orr * orr);
                 const double want = std::sqrt (agIn / std::max (agOut, 1e-18)); agGain += 0.0005 * (std::min (want, 8.0) - agGain); ol *= agGain; orr *= agGain; }
             L[i] = (float) (ol * outG); R[i] = (float) (orr * outG);

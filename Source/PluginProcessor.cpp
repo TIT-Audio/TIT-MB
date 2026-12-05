@@ -62,6 +62,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "freeq"), n + "Free SC Q", 0.1f, 10.f, 1.f, 0.5f);
         F (bandId (s, "look"), n + "Lookahead", 0.f, 20.f, 1.f, 1.f, 0.1f);
     }
+    C ("audition", "Audition", { "Off", "Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6" }, 0);
     C ("os", "Oversampling", { "Off", "2x", "4x", "8x" }, 0);
     C ("phase", "Phase mode", { "Dynamic", "Linear", "Minimum" }, 0);
     C ("slope", "Crossover slope", { "24 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct" }, 0);
@@ -147,6 +148,7 @@ int TitMbProcessor::buildEngineParams (Params& p, int* segToSlot) const
         b.scHp = rp (bandId (s, "schp"))->load(); b.scLp = rp (bandId (s, "sclp"))->load();
         b.freeSc = rp (bandId (s, "free"))->load() > 0.5f; b.freeFreq = rp (bandId (s, "freef"))->load(); b.freeQ = rp (bandId (s, "freeq"))->load();
         b.lookaheadMs = lookOn ? rp (bandId (s, "look"))->load() : 0.0;
+        if ((int) rp ("audition")->load() == s + 1) p.audSeg = ns;
         segToSlot[ns] = s; ++ns; cur = hi;
     }
     if (na > 0 && cur < 19990.0 && ns + 1 <= kMaxBands) addFiller (20000.0);   // hueco por encima de la ultima banda

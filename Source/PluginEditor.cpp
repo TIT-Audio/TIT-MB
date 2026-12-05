@@ -29,6 +29,7 @@ ControlPanel::ControlPanel (TitMbProcessor& p, TitMbEditor& e) : proc (p), ed (e
     setupButton (bFree, "FREE", [this] { ed.beginEdit(); setP ("free", 1.f); });
     setupButton (bInt, "IN", [this] { ed.beginEdit(); setP ("sc", 0.f); });
     setupButton (bExt, "EXT", [this] { ed.beginEdit(); setP ("sc", 1.f); });
+    setupButton (bAudition, "AUDITION", [this] { const bool on = (int) proc.getParam ("audition") == slot + 1; proc.setParam ("audition", on ? 0.f : (float) (slot + 1)); refresh(); });
     setupButton (bExpert, "EXPERT", [this] { expertOn = ! expertOn; refresh(); if (onLayoutChange) onLayoutChange(); });
     setupButton (bClose, "X", [this] { if (onClose) onClose(); });
     setupButton (bPower, "ON", [this] { ed.beginEdit(); setP ("byp", proc.getParam (id ("byp")) > 0.5f ? 0.f : 1.f); });
@@ -66,7 +67,7 @@ void ControlPanel::refresh()
     const auto acc = look.accent;
     auto tg = [&] (juce::TextButton& b, bool on) { b.setToggleState (on, juce::dontSendNotification); b.setColour (juce::TextButton::buttonOnColourId, acc); };
     tg (bCompress, (t >> 1) == 0); tg (bExpand, (t >> 1) == 1); tg (bDown, (t & 1) == 0); tg (bUp, (t & 1) == 1);
-    tg (bBand, ! fr); tg (bFree, fr); tg (bInt, ! ext); tg (bExt, ext); tg (bExpert, expertOn); tg (bPower, proc.getParam (id ("byp")) < 0.5f);
+    tg (bBand, ! fr); tg (bFree, fr); tg (bInt, ! ext); tg (bExt, ext); tg (bExpert, expertOn); tg (bAudition, (int) proc.getParam ("audition") == slot + 1); tg (bPower, proc.getParam (id ("byp")) < 0.5f);
     tg (bSt, ch == 0); tg (bL, ch == 1); tg (bR, ch == 2); tg (bM, ch == 3); tg (bS, ch == 4);
     // los mandos que no sirven en el modo elegido desaparecen
     const bool ex = expertOn;
@@ -95,7 +96,7 @@ void ControlPanel::resized()
     bCompress.setBounds (470, 50, 78, 22); bExpand.setBounds (550, 50, 78, 22);
     bDown.setBounds (470, 76, 78, 22); bUp.setBounds (550, 76, 78, 22);
     bBand.setBounds (470, 122, 78, 22); bFree.setBounds (550, 122, 78, 22);
-    bInt.setBounds (470, 148, 78, 22); bExt.setBounds (550, 148, 78, 22);
+    bInt.setBounds (470, 148, 78, 22); bExt.setBounds (550, 148, 78, 22); bAudition.setBounds (470, 174, 158, 22);
     lRatio.setBounds (14, 136, 140, 14); ratio.setBounds (14, 150, 220, 22);
     lKnee.setBounds (240, 136, 100, 14); knee.setBounds (240, 150, 220, 22);
     lLook.setBounds (14, 176, 140, 14); look_.setBounds (14, 190, 220, 22);
