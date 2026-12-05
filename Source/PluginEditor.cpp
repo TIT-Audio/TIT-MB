@@ -439,7 +439,8 @@ bool TitMbEditor::freeBar (float& xl, float& xh, float& y) const
 {   // barra del side chain libre (abajo del display): extremos = frecuencia baja y alta del filtro
     if (selected < 0 || proc.getParam (bandId (selected, "free")) < 0.5f) return false;
     const double fc = proc.getParam (bandId (selected, "freef")), q = std::max (0.1, (double) proc.getParam (bandId (selected, "freeq"))), h = std::pow (2.0, 0.5 / q);
-    xl = freqToX (std::max (20.0, fc / h)); xh = freqToX (std::min (20000.0, fc * h)); y = std::min (dispArea().getBottom() - 16.f, (float) panel.getY() - 14.f); return true;   // siempre por encima del panel
+    xl = freqToX (std::max (20.0, fc / h)); xh = freqToX (std::min (20000.0, fc * h)); { const auto d = dispArea(); const float panelTop = d.getBottom() - (float) panel.wantedHeight() - 4.f;   // zona libre por encima del panel
+      y = d.getY() + (std::max (panelTop, d.getY() + 60.f) - d.getY()) * 0.5f; if (std::abs (y - zeroY()) < 16.f) y = zeroY() + 24.f; y = std::min (y, panelTop - 12.f); } return true;   // a media altura, sin que lo tape nada
 }
 
 void TitMbEditor::takeSnap()
