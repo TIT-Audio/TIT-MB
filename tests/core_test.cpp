@@ -75,4 +75,9 @@ int main(){ const double fs=48000;
       std::vector<float> L(48000),R(48000); for(int i=0;i<48000;++i) L[i]=R[i]=0.5f*std::sin(2*kPi*f*i/fs); auto L0=L; e.process(L.data(),R.data(),nullptr,nullptr,48000,p);
       double a=0,b=0; for(int i=24000;i<48000;++i){ a+=L[i]*L[i]; b+=L0[i]*L0[i]; } worst=std::max(worst,std::fabs(10*std::log10(a/b))); }
     chk("pendientes mixtas: suma plana (error max dB)",worst,0.0,0.05); }
+  // 10) solo de una banda grave en fase dinamica: solo graves
+  { Engine e; e.prepare(fs); Params p; p.nBands=2; p.xover[0]=300; p.slope=1; for(int q=0;q<12;++q) p.xslope[q]=1; p.phaseMode=2; for(int k=0;k<2;++k){ p.band[k].active=true; p.band[k].bypass=true; p.band[k].lookaheadMs=0; } p.band[0].solo=true;
+    std::vector<float> L(96000),R; for(int i=0;i<96000;++i) L[i]=0.3f*std::sin(2*kPi*100*i/fs)+0.3f*std::sin(2*kPi*2000*i/fs); R=L; e.process(L.data(),R.data(),nullptr,nullptr,96000,p);
+    double a=0,b=0; for(int i=48000;i<96000;++i){ a+=L[i]*std::sin(2*kPi*100*i/fs); b+=L[i]*std::sin(2*kPi*2000*i/fs); } a=std::fabs(a)/24000; b=std::fabs(b)/24000;
+    chk("solo grave en fase dinamica: 2 kHz presente (dB bajo 100 Hz)",20*std::log10((b+1e-9)/(a+1e-9)),-80.0,60.0); }
   printf(fails?"HAY FALLOS\\n":"todo OK\\n"); return fails?1:0; }
