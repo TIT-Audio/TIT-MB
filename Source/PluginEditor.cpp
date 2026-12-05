@@ -1,0 +1,541 @@
+#include "PluginEditor.h"
+#include "BinaryData.h"
+
+using namespace titmb;
+static const char* kSlotParams[] = { "on", "lo", "hi", "type", "thr", "range", "ratio", "knee", "att", "rel", "gain", "mute", "solo", "byp", "ch", "link", "sc", "schp", "sclp", "free", "freef", "freeq", "look" };
+static const juce::Colour kOrange (0xffe8a530);
+
+// ============================================================== Panel de controles de la banda
+ControlPanel::ControlPanel (TitMbProcessor& p, TitMbEditor& e) : proc (p), ed (e)
+{
+    setLookAndFeel (&look);
+    auto knob = [this] (juce::Slider& s, const char* param, const char* suffix) {
+        s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag); s.setRotaryParameters (1.25f * juce::MathConstants<float>::pi, 2.75f * juce::MathConstants<float>::pi, true);
+        setupSlider (s, param, suffix); s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 74, 16); };
+    auto lin = [this] (juce::Slider& s, const char* param, const char* suffix) {
+        s.setSliderStyle (juce::Slider::LinearHorizontal); setupSlider (s, param, suffix); s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 62, 18); };
+    knob (thr, "thr", " dB"); knob (range, "range", " dB"); knob (att, "att", " ms"); knob (rel, "rel", " ms"); knob (gain, "gain", " dB");
+    lin (ratio, "ratio", ":1"); lin (knee, "knee", " dB"); lin (look_, "look", " ms");
+    lin (link, "link", " %"); lin (schp, "schp", " Hz"); lin (sclp, "sclp", " Hz"); lin (freef, "freef", " Hz"); lin (freeq, "freeq", "");
+    auto lab = [this] (juce::Label& l, const char* t) { l.setText (t, juce::dontSendNotification); l.setJustificationType (juce::Justification::centred); l.setFont (juce::FontOptions (11.f, juce::Font::bold)); l.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0)); l.setInterceptsMouseClicks (false, false); addAndMakeVisible (l); };
+    lab (lThr, "THRESHOLD"); lab (lRange, "RANGE"); lab (lAtt, "ATTACK"); lab (lRel, "RELEASE"); lab (lGain, "OUTPUT");
+    lab (lRatio, "RATIO"); lab (lKnee, "KNEE"); lab (lLook, "LOOKAHEAD"); lab (lLink, "STEREO LINK"); lab (lHp, "SC HP"); lab (lLp, "SC LP"); lab (lFf, "SC FREQ"); lab (lFq, "SC Q");
+
+    setupButton (bCompress, "COMPRESS", [this] { ed.beginEdit(); setP ("type", (float) (0 + ((int) proc.getParam (id ("type")) & 1))); });
+    setupButton (bExpand, "EXPAND", [this] { ed.beginEdit(); setP ("type", (float) (2 + ((int) proc.getParam (id ("type")) & 1))); });
+    setupButton (bDown, "DOWN", [this] { ed.beginEdit(); setP ("type", (float) (((int) proc.getParam (id ("type")) & 2) + 0)); });
+    setupButton (bUp, "UP", [this] { ed.beginEdit(); setP ("type", (float) (((int) proc.getParam (id ("type")) & 2) + 1)); });
+    setupButton (bBand, "BAND", [this] { ed.beginEdit(); setP ("free", 0.f); });
+    setupButton (bFree, "FREE", [this] { ed.beginEdit(); setP ("free", 1.f); });
+    setupButton (bInt, "IN", [this] { ed.beginEdit(); setP ("sc", 0.f); });
+    setupButton (bExt, "EXT", [this] { ed.beginEdit(); setP ("sc", 1.f); });
+    setupButton (bExpert, "EXPERT", [this] { expertOn = ! expertOn; refresh(); if (onLayoutChange) onLayoutChange(); });
+    setupButton (bClose, "X", [this] { if (onClose) onClose(); });
+    setupButton (bPower, "ON", [this] { ed.beginEdit(); setP ("byp", proc.getParam (id ("byp")) > 0.5f ? 0.f : 1.f); });
+    setupButton (bSt, "ST", [this] { ed.beginEdit(); setP ("ch", 0.f); });
+    setupButton (bL, "L", [this] { ed.beginEdit(); setP ("ch", 1.f); });
+    setupButton (bR, "R", [this] { ed.beginEdit(); setP ("ch", 2.f); });
+    setupButton (bM, "MID", [this] { ed.beginEdit(); setP ("ch", 3.f); });
+    setupButton (bS, "SIDE", [this] { ed.beginEdit(); setP ("ch", 4.f); });
+}
+
+void ControlPanel::setupSlider (juce::Slider& s, const char* param, const juce::String& suffix)
+{
+    if (auto* p = proc.apvts.getParameter (bandId (0, param)))
+    { auto r = p->getNormalisableRange(); s.setNormalisableRange (juce::NormalisableRange<double> (r.start, r.end, r.interval, r.skew)); }
+    s.setTextValueSuffix (suffix); s.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white); s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0x00000000));
+    s.setColour (juce::Slider::thumbColourId, juce::Colours::white);
+    s.onDragStart = [this] { ed.beginEdit(); };
+    s.onValueChange = [this, &s, param] { if (! updating) setP (param, (float) s.getValue()); };
+    addAndMakeVisible (s);
+}
+void ControlPanel::setupButton (juce::TextButton& b, const juce::String& txt, std::function<void()> cb)
+{
+    b.setButtonText (txt); b.onClick = std::move (cb); b.setClickingTogglesState (false);
+    b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xcc26262c)); b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd0d0d8)); b.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+    addAndMakeVisible (b);
+}
+
+void ControlPanel::refresh()
+{
+    updating = true;
+    auto sv = [this] (juce::Slider& s, const char* n) { if (! s.isMouseButtonDown()) s.setValue (proc.getParam (id (n)), juce::dontSendNotification); };
+    sv (thr, "thr"); sv (range, "range"); sv (att, "att"); sv (rel, "rel"); sv (gain, "gain"); sv (ratio, "ratio"); sv (knee, "knee"); sv (look_, "look");
+    sv (link, "link"); sv (schp, "schp"); sv (sclp, "sclp"); sv (freef, "freef"); sv (freeq, "freeq");
+    const int t = (int) proc.getParam (id ("type")), ch = (int) proc.getParam (id ("ch")); const bool fr = proc.getParam (id ("free")) > 0.5f, ext = proc.getParam (id ("sc")) > 0.5f;
+    const auto acc = look.accent;
+    auto tg = [&] (juce::TextButton& b, bool on) { b.setToggleState (on, juce::dontSendNotification); b.setColour (juce::TextButton::buttonOnColourId, acc); };
+    tg (bCompress, (t >> 1) == 0); tg (bExpand, (t >> 1) == 1); tg (bDown, (t & 1) == 0); tg (bUp, (t & 1) == 1);
+    tg (bBand, ! fr); tg (bFree, fr); tg (bInt, ! ext); tg (bExt, ext); tg (bExpert, expertOn); tg (bPower, proc.getParam (id ("byp")) < 0.5f);
+    tg (bSt, ch == 0); tg (bL, ch == 1); tg (bR, ch == 2); tg (bM, ch == 3); tg (bS, ch == 4);
+    // los mandos que no sirven en el modo elegido desaparecen
+    const bool ex = expertOn;
+    for (auto* c : std::initializer_list<juce::Component*> { &bSt, &bL, &bR, &bM, &bS }) c->setVisible (ex);
+    link.setVisible (ex && ch == 0); lLink.setVisible (ex && ch == 0);
+    schp.setVisible (ex && ! fr); sclp.setVisible (ex && ! fr); lHp.setVisible (ex && ! fr); lLp.setVisible (ex && ! fr);
+    freef.setVisible (ex && fr); freeq.setVisible (ex && fr); lFf.setVisible (ex && fr); lFq.setVisible (ex && fr);
+    updating = false; repaint();
+}
+
+void ControlPanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.f);
+    g.setColour (juce::Colour (0xe0121216)); g.fillRoundedRectangle (r, 8.f);
+    g.setColour (look.accent.withAlpha (0.6f)); g.drawRoundedRectangle (r, 8.f, 1.2f);
+    g.setColour (juce::Colour (0xffc8c8d0)); g.setFont (juce::FontOptions (11.f, juce::Font::bold));
+    g.drawText ("MODE", 470, 32, 90, 14, juce::Justification::centredLeft); g.drawText ("SIDE CHAIN", 470, 106, 120, 14, juce::Justification::centredLeft);
+}
+
+void ControlPanel::resized()
+{
+    const int w = getWidth();
+    bPower.setBounds (8, 8, 36, 20); bClose.setBounds (w - 28, 8, 20, 20); bExpert.setBounds (w - 100, 8, 66, 20);
+    juce::Slider* ks[5] = { &thr, &range, &att, &rel, &gain }; juce::Label* ls[5] = { &lThr, &lRange, &lAtt, &lRel, &lGain };
+    for (int i = 0; i < 5; ++i) { const int x = 14 + i * 88; ls[i]->setBounds (x, 30, 84, 14); ks[i]->setBounds (x, 44, 84, 92); }
+    bCompress.setBounds (470, 50, 78, 22); bExpand.setBounds (550, 50, 78, 22);
+    bDown.setBounds (470, 76, 78, 22); bUp.setBounds (550, 76, 78, 22);
+    bBand.setBounds (470, 122, 78, 22); bFree.setBounds (550, 122, 78, 22);
+    bInt.setBounds (470, 148, 78, 22); bExt.setBounds (550, 148, 78, 22);
+    lRatio.setBounds (14, 136, 140, 14); ratio.setBounds (14, 150, 220, 22);
+    lKnee.setBounds (240, 136, 100, 14); knee.setBounds (240, 150, 220, 22);
+    lLook.setBounds (14, 176, 140, 14); look_.setBounds (14, 190, 220, 22);
+    // expert (fila de abajo)
+    juce::TextButton* cb[5] = { &bSt, &bL, &bR, &bM, &bS };
+    for (int i = 0; i < 5; ++i) cb[i]->setBounds (14 + i * 56, 224, 52, 22);
+    lLink.setBounds (300, 224, 80, 22); link.setBounds (380, 224, 250, 22);
+    lHp.setBounds (14, 254, 60, 22); schp.setBounds (74, 254, 200, 22); lLp.setBounds (290, 254, 60, 22); sclp.setBounds (350, 254, 200, 22);
+    lFf.setBounds (14, 254, 60, 22); freef.setBounds (74, 254, 200, 22); lFq.setBounds (290, 254, 60, 22); freeq.setBounds (350, 254, 200, 22);
+}
+
+// ============================================================== Editor
+TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p), panel (p, *this)
+{
+    setLookAndFeel (&look); setWantsKeyboardFocus (true);
+    setResizable (true, true); setResizeLimits (820, 540, 2600, 1500);
+    setSize (juce::jlimit (820, 2600, proc.editorWidth), juce::jlimit (540, 1500, proc.editorHeight));
+    fftMode = TitMbProcessor::settingInt ("analyzer", 0) == 1; analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
+    reloadColours(); loadBackground();
+
+    auto btn = [this] (juce::TextButton& b, const juce::String& t, std::function<void()> cb) {
+        b.setButtonText (t); b.onClick = std::move (cb); b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xaa1c1c22)); b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffe0e0e8));
+        b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff2fb0)); b.setColour (juce::TextButton::textColourOnId, juce::Colours::black); addAndMakeVisible (b); };
+    btn (bPreset, "Sin preset", [this] { showPresetMenu(); });
+    btn (bAB, "A", [this] { proc.toggleAB(); });
+    btn (bCopy, "Copy", [this] { showCopyMenu(); });
+    btn (bUndo, "<", [this] { proc.undo(); });
+    btn (bRedo, ">", [this] { proc.redo(); });
+    btn (bSettings, "Ajustes", [this] { showSettings(); });
+    btn (bAnalyzer, "", [this] { analyzerMode = (analyzerMode + 1) % 4; TitMbProcessor::setSettingInt ("analyzerView", analyzerMode); });
+    btn (bLook, "Lookahead", [this] { proc.pushUndo(); proc.setParam ("lookon", proc.getParam ("lookon") > 0.5f ? 0.f : 1.f); });
+    btn (bSlope, "", [this] { proc.pushUndo(); proc.setParam ("slope", (float) (((int) proc.getParam ("slope") + 1) % 4)); });
+    btn (bAuto, "Autogain", [this] { proc.pushUndo(); proc.setParam ("autogain", proc.getParam ("autogain") > 0.5f ? 0.f : 1.f); });
+    btn (bScale, "", [this] { static const double sc[5] = { 3, 6, 12, 24, 36 }; int i = 0; for (int k = 0; k < 5; ++k) if (sc[k] == gScale) i = k; gScale = sc[(i + 1) % 5]; });
+    auto sl = [this] (juce::Slider& s, juce::Label& l, const char* param, const char* name, const char* suffix) {
+        s.setSliderStyle (juce::Slider::LinearHorizontal); s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 18); s.setTextValueSuffix (suffix);
+        if (auto* pp = proc.apvts.getParameter (param)) { auto r = pp->getNormalisableRange(); s.setNormalisableRange (juce::NormalisableRange<double> (r.start, r.end, r.interval, r.skew)); }
+        s.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white); s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0x00000000));
+        s.onDragStart = [this] { proc.pushUndo(); };
+        s.onValueChange = [this, &s, param] { proc.setParam (param, (float) s.getValue()); };
+        l.setText (name, juce::dontSendNotification); l.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0)); l.setFont (juce::FontOptions (12.f));
+        addAndMakeVisible (s); addAndMakeVisible (l); };
+    sl (sWet, lWet, "drywet", "Dry/Wet", " %"); sl (sOut, lOut, "outgain", "Salida", " dB");
+    addChildComponent (panel); panel.setVisible (false);
+    panel.onClose = [this] { selectBand (-1); };
+    panel.onLayoutChange = [this] { layoutPanel(); };
+    startTimerHz (30);
+}
+
+TitMbEditor::~TitMbEditor() { stopTimer(); setLookAndFeel (nullptr); proc.editorWidth = getWidth(); proc.editorHeight = getHeight(); }
+
+void TitMbEditor::loadBackground()
+{
+    const int v = TitMbProcessor::settingInt ("background", 2);
+    bg = v == 1 ? juce::ImageCache::getFromMemory (BinaryData::bg_v1_jpg, BinaryData::bg_v1_jpgSize)
+                : juce::ImageCache::getFromMemory (BinaryData::bg_v2_jpg, BinaryData::bg_v2_jpgSize);
+    repaint();
+}
+
+void TitMbEditor::reloadColours()
+{
+    static const juce::uint32 def[6] = { 0xffff3b3b, 0xff3f8cff, 0xff4fd85a, 0xff9b5cf6, 0xffff9a2e, 0xffff4fc3 };   // roja, azul, verde, violeta, naranja, rosa
+    for (int i = 0; i < kMaxUserBands; ++i)
+    {
+        auto s = TitMbProcessor::settingStr ("col" + juce::String (i + 1), ""); slotCol[i] = s.isNotEmpty() ? juce::Colour::fromString (s) : juce::Colour (def[i]);
+        auto r = TitMbProcessor::settingStr ("rng" + juce::String (i + 1), ""); auto t = juce::StringArray::fromTokens (r, ",", "");
+        ranges[i] = {}; if (t.size() == 3) { ranges[i].lo = t[0].getDoubleValue(); ranges[i].hi = t[1].getDoubleValue(); ranges[i].c = juce::Colour::fromString (t[2]); ranges[i].valid = ranges[i].hi > ranges[i].lo; }
+    }
+    colMode = TitMbProcessor::settingInt ("colmode", 0);
+    if (selected >= 0) panel.setAccent (bandColour (selected));
+    repaint();
+}
+
+juce::Colour TitMbEditor::bandColour (int s) const
+{
+    if (colMode == 1) { const double c = std::sqrt (lo (s) * hi (s)); for (auto& r : ranges) if (r.valid && c >= r.lo && c <= r.hi) return r.c; }
+    return slotCol[juce::jlimit (0, kMaxUserBands - 1, s)];
+}
+
+// ---- geometria
+juce::Rectangle<float> TitMbEditor::dispArea() const { return juce::Rectangle<float> (6.f, 44.f, (float) getWidth() - 12.f, (float) getHeight() - 44.f - 36.f); }
+float TitMbEditor::freqToX (double f) const { auto d = dispArea(); f = juce::jlimit (20.0, 20000.0, f); return d.getX() + d.getWidth() * (float) (std::log (f / 20.0) / std::log (1000.0)); }
+double TitMbEditor::xToFreq (float x) const { auto d = dispArea(); const double t = juce::jlimit (0.0, 1.0, (double) ((x - d.getX()) / d.getWidth())); return 20.0 * std::pow (1000.0, t); }
+float TitMbEditor::zeroY() const { auto d = dispArea(); return d.getY() + 0.31f * d.getHeight(); }
+float TitMbEditor::gainToY (double g) const { auto d = dispArea(); const double gg = juce::jlimit (-gScale, gScale, g); return zeroY() - (float) (gg / gScale) * 0.28f * d.getHeight(); }
+float TitMbEditor::dbToY (double db) const { auto d = dispArea(); return d.getY() + d.getHeight() * (0.02f + 0.96f * (float) juce::jlimit (0.0, 1.0, -db / 100.0)); }
+std::vector<int> TitMbEditor::activeSlots() const { std::vector<int> v; for (int s = 0; s < kMaxUserBands; ++s) if (on (s)) v.push_back (s); return v; }
+int TitMbEditor::slotAt (float x) const
+{
+    for (int s : activeSlots()) if (x >= freqToX (lo (s)) && x <= freqToX (hi (s))) return s;
+    return -1;
+}
+
+// ---- crear / borrar / elegir
+static void resetSlot (TitMbProcessor& proc, int s)
+{
+    for (auto* n : kSlotParams) if (auto* p = proc.apvts.getParameter (bandId (s, n))) { p->beginChangeGesture(); p->setValueNotifyingHost (p->getDefaultValue()); p->endChangeGesture(); }
+}
+void TitMbEditor::createBandAt (double f)
+{
+    int s = -1; for (int i = 0; i < kMaxUserBands; ++i) if (! on (i)) { s = i; break; }
+    if (s < 0) return;
+    double prevHi = 20.0, nextLo = 20000.0;
+    for (int o : activeSlots()) { if (hi (o) <= f) prevHi = std::max (prevHi, hi (o)); if (lo (o) >= f) nextLo = std::min (nextLo, lo (o)); }
+    const double l = std::max (prevHi, f / 2.0), h = std::min (nextLo, f * 2.0);
+    if (h / l < 1.19) return;      // hueco demasiado pequeno (menos de 1/4 de octava)
+    proc.pushUndo(); resetSlot (proc, s);
+    proc.setParam (bandId (s, "lo"), (float) l); proc.setParam (bandId (s, "hi"), (float) h); proc.setParam (bandId (s, "on"), 1.f);
+    selectBand (s);
+}
+void TitMbEditor::deleteBand (int s) { proc.pushUndo(); resetSlot (proc, s); if (selected == s) selectBand (-1); }
+void TitMbEditor::selectBand (int s)
+{
+    selected = s;
+    if (s >= 0) { panel.bind (s); panel.setAccent (bandColour (s)); layoutPanel(); }
+    repaint();
+}
+void TitMbEditor::layoutPanel()
+{
+    auto d = dispArea(); const int h = panel.wantedHeight(); const int w = (int) juce::jmin (650.f, d.getWidth() - 12.f);
+    int x = (int) d.getX() + 6;
+    if (selected >= 0) x = (int) juce::jlimit (d.getX() + 6.f, d.getRight() - (float) w - 6.f, 0.5f * (freqToX (lo (selected)) + freqToX (hi (selected))) - 0.5f * (float) w);
+    const int y = (int) (d.getBottom() - (float) h * panelAnim - 4.f);
+    panel.setBounds (x, y, w, h);
+}
+
+void TitMbEditor::showBandMenu (int s)
+{
+    juce::PopupMenu m;
+    m.addItem (1, "Eliminar banda"); m.addItem (2, "Bypass de la banda", true, proc.getParam (bandId (s, "byp")) > 0.5f);
+    m.addItem (3, "Solo", true, proc.getParam (bandId (s, "solo")) > 0.5f); m.addItem (4, "Mute", true, proc.getParam (bandId (s, "mute")) > 0.5f);
+    m.addItem (5, "Restablecer controles");
+    m.showMenuAsync ({}, [this, s] (int r) {
+        if (r == 1) deleteBand (s);
+        else if (r >= 2 && r <= 4) { static const char* n[3] = { "byp", "solo", "mute" }; proc.pushUndo(); proc.setParam (bandId (s, n[r - 2]), proc.getParam (bandId (s, n[r - 2])) > 0.5f ? 0.f : 1.f); }
+        else if (r == 5) { proc.pushUndo(); const float l = proc.getParam (bandId (s, "lo")), h = proc.getParam (bandId (s, "hi")); resetSlot (proc, s); proc.setParam (bandId (s, "lo"), l); proc.setParam (bandId (s, "hi"), h); proc.setParam (bandId (s, "on"), 1.f); }
+    });
+}
+
+// ---- menus
+void TitMbEditor::showPresetMenu()
+{
+    juce::PopupMenu m; auto list = proc.listPresets();
+    for (int i = 0; i < list.size(); ++i) m.addItem (1 + i, list[i], true, list[i] == presetName);
+    m.addSeparator(); m.addItem (900, "Guardar como..."); m.addItem (901, "Nuevo (sin bandas)");
+    m.showMenuAsync ({}, [this, list] (int r) {
+        if (r >= 1 && r <= list.size()) { proc.pushUndo(); if (proc.loadPreset (list[r - 1])) presetName = list[r - 1]; }
+        else if (r == 901) { proc.pushUndo(); for (int s = 0; s < kMaxUserBands; ++s) resetSlot (proc, s); presetName = {}; selectBand (-1); }
+        else if (r == 900)
+        {
+            auto* w = new juce::AlertWindow ("Guardar preset", "Nombre del preset:", juce::MessageBoxIconType::NoIcon);
+            w->addTextEditor ("n", presetName); w->addButton ("Guardar", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            juce::Component::SafePointer<TitMbEditor> sp (this);
+            w->enterModalState (true, juce::ModalCallbackFunction::create ([sp, w] (int res) { if (res == 1 && sp != nullptr) { auto n = w->getTextEditorContents ("n").trim(); if (sp->proc.savePreset (n)) sp->presetName = n; } }), true);
+        }
+    });
+}
+void TitMbEditor::showCopyMenu()
+{
+    juce::PopupMenu m; m.addItem (1, juce::String ("Copiar ") + (proc.currentAB() == 0 ? "A a B" : "B a A")); m.addItem (2, "Copiar al portapapeles (otra instancia)"); m.addItem (3, "Pegar del portapapeles");
+    m.showMenuAsync ({}, [this] (int r) { if (r == 1) proc.copyToOther(); else if (r == 2) proc.copyToClipboard(); else if (r == 3) proc.pasteFromClipboard(); });
+}
+void TitMbEditor::showSettings()
+{
+    juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 2), an = TitMbProcessor::settingInt ("analyzer", 0);
+    m.addSectionHeader ("Fondo"); m.addItem (1, "v1 (clasico)", true, bgv == 1); m.addItem (2, "v2 (neon)", true, bgv == 2);
+    m.addSectionHeader ("Analizador (ahora)"); m.addItem (3, "Barritas", true, ! fftMode); m.addItem (4, "FFT (curva)", true, fftMode);
+    m.addSectionHeader ("Analizador (arranque)"); m.addItem (5, "Barritas", true, an == 0); m.addItem (6, "FFT (curva)", true, an == 1);
+    m.addSectionHeader ("Colores de las bandas");
+    m.addItem (10, "Por orden de creacion", true, colMode == 0); m.addItem (11, "Por rango de frecuencia", true, colMode == 1);
+    m.addItem (12, "Elegir colores y rangos..."); m.addItem (13, "Restablecer colores");
+    m.addSectionHeader ("Autogain al arrancar"); const int ag = TitMbProcessor::settingInt ("autogain", 0); m.addItem (20, "Apagado", true, ag == 0); m.addItem (21, "Encendido", true, ag == 1);
+    m.addSectionHeader ("Preset de arranque"); m.addItem (22, "Usar el preset actual" + (presetName.isNotEmpty() ? juce::String (" (") + presetName + ")" : juce::String()), presetName.isNotEmpty());
+    m.addItem (23, "Ninguno (arranca sin bandas)", true, TitMbProcessor::settingStr ("startupPreset", "").isEmpty());
+    m.showMenuAsync ({}, [this] (int r)
+    {
+        if (r == 1 || r == 2) { TitMbProcessor::setSettingInt ("background", r); loadBackground(); }
+        else if (r == 3 || r == 4) fftMode = (r == 4);
+        else if (r == 5 || r == 6) TitMbProcessor::setSettingInt ("analyzer", r - 5);
+        else if (r == 10 || r == 11) { TitMbProcessor::setSettingInt ("colmode", r - 10); reloadColours(); }
+        else if (r == 13) { for (int i = 1; i <= 6; ++i) { TitMbProcessor::setSettingStr ("col" + juce::String (i), ""); TitMbProcessor::setSettingStr ("rng" + juce::String (i), ""); } reloadColours(); }
+        else if (r == 20 || r == 21) TitMbProcessor::setSettingInt ("autogain", r - 20);
+        else if (r == 22) TitMbProcessor::setSettingStr ("startupPreset", presetName);
+        else if (r == 23) TitMbProcessor::setSettingStr ("startupPreset", "");
+        else if (r == 12)
+        {
+            struct Swatch : public juce::Component, private juce::ChangeListener {
+                Swatch (juce::Colour c, std::function<void (juce::Colour)> f) : cb (std::move (f)) { sel.setCurrentColour (c); sel.addChangeListener (this); addAndMakeVisible (sel); setSize (300, 300); }
+                ~Swatch() override { sel.removeChangeListener (this); }
+                void resized() override { sel.setBounds (getLocalBounds()); }
+                void changeListenerCallback (juce::ChangeBroadcaster*) override { cb (sel.getCurrentColour()); }
+                juce::ColourSelector sel { juce::ColourSelector::showSliders | juce::ColourSelector::showColourspace }; std::function<void (juce::Colour)> cb; };
+            struct Box : public juce::Component {
+                Box (TitMbEditor& e) : ed (&e)
+                {
+                    for (int i = 0; i < kMaxUserBands; ++i)
+                    {
+                        name[i].setText ("Banda " + juce::String (i + 1) + " (creada " + juce::String (i + 1) + "a)", juce::dontSendNotification); addAndMakeVisible (name[i]);
+                        sw[i].onClick = [this, i] { pick (i, false); }; addAndMakeVisible (sw[i]);
+                        rs[i].onClick = [this, i] { pick (i, true); }; addAndMakeVisible (rs[i]);
+                        for (auto* t : { &from[i], &to[i] }) { t->setInputRestrictions (6, "0123456789."); t->onFocusLost = [this, i] { saveRange (i); }; t->onReturnKey = [this, i] { saveRange (i); }; addAndMakeVisible (*t); }
+                        hdr.setText ("Color de la banda            Rango: desde (Hz)   hasta (Hz)   color", juce::dontSendNotification); addAndMakeVisible (hdr); load (i);
+                    }
+                    setSize (560, 40 + 34 * kMaxUserBands);
+                }
+                void load (int i)
+                {
+                    sw[i].setColour (juce::TextButton::buttonColourId, ed->slotCol[i]);
+                    auto r = TitMbProcessor::settingStr ("rng" + juce::String (i + 1), ""); auto t = juce::StringArray::fromTokens (r, ",", "");
+                    from[i].setText (t.size() == 3 ? t[0] : "", false); to[i].setText (t.size() == 3 ? t[1] : "", false); rcol[i] = t.size() == 3 ? juce::Colour::fromString (t[2]) : ed->slotCol[i];
+                    rs[i].setColour (juce::TextButton::buttonColourId, rcol[i]);
+                }
+                void saveRange (int i)
+                {
+                    const auto a = from[i].getText().trim(), b = to[i].getText().trim();
+                    TitMbProcessor::setSettingStr ("rng" + juce::String (i + 1), (a.isNotEmpty() && b.isNotEmpty()) ? a + "," + b + "," + rcol[i].toString() : juce::String());
+                    if (ed != nullptr) ed->reloadColours();
+                }
+                void pick (int i, bool range)
+                {
+                    auto start = range ? rcol[i] : ed->slotCol[i];
+                    auto* sp = new Swatch (start, [this, i, range] (juce::Colour c) {
+                        if (range) { rcol[i] = c; rs[i].setColour (juce::TextButton::buttonColourId, c); saveRange (i); }
+                        else { TitMbProcessor::setSettingStr ("col" + juce::String (i + 1), c.toString()); sw[i].setColour (juce::TextButton::buttonColourId, c); if (ed != nullptr) ed->reloadColours(); } });
+                    juce::CallOutBox::launchAsynchronously (std::unique_ptr<juce::Component> (sp), (range ? rs[i] : sw[i]).getScreenBounds(), nullptr);
+                }
+                void resized() override
+                {
+                    hdr.setBounds (10, 6, 540, 24);
+                    for (int i = 0; i < kMaxUserBands; ++i) { const int y = 34 + i * 34; name[i].setBounds (10, y, 190, 28); sw[i].setBounds (205, y, 40, 28); from[i].setBounds (270, y, 80, 28); to[i].setBounds (360, y, 80, 28); rs[i].setBounds (450, y, 40, 28); }
+                }
+                juce::Component::SafePointer<TitMbEditor> ed; juce::Label name[kMaxUserBands], hdr; juce::TextButton sw[kMaxUserBands], rs[kMaxUserBands]; juce::TextEditor from[kMaxUserBands], to[kMaxUserBands]; juce::Colour rcol[kMaxUserBands];
+            };
+            juce::CallOutBox::launchAsynchronously (std::unique_ptr<juce::Component> (new Box (*this)), bSettings.getScreenBounds(), nullptr);
+        }
+    });
+}
+
+// ---- raton
+void TitMbEditor::mouseDown (const juce::MouseEvent& e)
+{
+    grabKeyboardFocus(); drag = NoDrag; dragUndone = false;
+    const auto pt = e.position; if (! dispArea().contains (pt)) return;
+    if (e.mods.isPopupMenu()) { const int s = slotAt (pt.x); if (s >= 0) { selectBand (s); showBandMenu (s); } return; }
+    auto d = dispArea();
+    if (selected >= 0)     // botones S / M de la banda elegida
+    {
+        const float x0 = freqToX (lo (selected)) + 4.f;
+        juce::Rectangle<float> sR (x0, d.getY() + 6.f, 18.f, 18.f), mR (x0, d.getY() + 28.f, 18.f, 18.f);
+        if (sR.contains (pt)) { proc.pushUndo(); proc.setParam (bandId (selected, "solo"), proc.getParam (bandId (selected, "solo")) > 0.5f ? 0.f : 1.f); return; }
+        if (mR.contains (pt)) { proc.pushUndo(); proc.setParam (bandId (selected, "mute"), proc.getParam (bandId (selected, "mute")) > 0.5f ? 0.f : 1.f); return; }
+    }
+    for (int s : activeSlots())   // punto central
+    {
+        const float cx = freqToX (std::sqrt (lo (s) * hi (s)));
+        if (std::hypot (pt.x - cx, pt.y - zeroY()) < 10.f)
+        { selectBand (s); drag = MoveBand; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragRange0 = proc.getParam (bandId (s, "range")); dragStartY = (int) pt.y; return; }
+    }
+    for (int s : activeSlots())   // bordes (crossovers) y su pendiente
+    {
+        const double edges[2] = { lo (s), hi (s) };
+        for (int k = 0; k < 2; ++k)
+        {
+            if ((k == 0 && edges[0] <= 20.5) || (k == 1 && edges[1] >= 19990.0)) continue;
+            if (std::abs (pt.x - freqToX (edges[k])) < 6.f)
+            {
+                selectBand (s);
+                if (std::abs (pt.y - zeroY()) < 12.f) { proc.pushUndo(); proc.setParam ("slope", (float) (((int) proc.getParam ("slope") + 1) % 4)); return; }
+                drag = k == 0 ? EdgeLo : EdgeHi; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); return;
+            }
+        }
+    }
+    const int s = slotAt (pt.x);
+    if (s >= 0) { selectBand (s); return; }
+    if (selected >= 0) selectBand (-1); else createBandAt (xToFreq (pt.x));
+}
+
+void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
+{
+    if (drag == NoDrag || dragSlot < 0) return;
+    if (! dragUndone) { proc.pushUndo(); dragUndone = true; }
+    const auto d = dispArea(); const float x = e.position.x;
+    double prevHi = 20.0, nextLo = 20000.0;
+    for (int o : activeSlots()) { if (o == dragSlot) continue; if (hi (o) <= dragLo0 + 1e-6) prevHi = std::max (prevHi, hi (o)); if (lo (o) >= dragHi0 - 1e-6) nextLo = std::min (nextLo, lo (o)); }
+    const auto key = [&] (const char* n) { return bandId (dragSlot, n); };
+    if (drag == MoveBand)
+    {
+        const double oct = (e.position.x - e.getMouseDownPosition().x) / (double) d.getWidth() * std::log2 (1000.0);
+        double f = std::pow (2.0, oct); f = juce::jlimit (prevHi / dragLo0, nextLo / dragHi0, f);
+        proc.setParam (key ("lo"), (float) (dragLo0 * f)); proc.setParam (key ("hi"), (float) (dragHi0 * f));
+        proc.setParam (key ("range"), juce::jlimit (0.f, 60.f, dragRange0 + (float) (dragStartY - e.position.y) * 0.25f));
+        layoutPanel();
+    }
+    else if (drag == EdgeLo)
+    {
+        double f = xToFreq (x); if (std::abs (freqToX (prevHi) - x) < 10.f) f = prevHi; if (std::abs (freqToX (20.0) - x) < 6.f) f = 20.0;
+        f = std::max (prevHi, std::min (dragHi0 / 1.12, f)); proc.setParam (key ("lo"), (float) f); layoutPanel();
+    }
+    else if (drag == EdgeHi)
+    {
+        double f = xToFreq (x); if (std::abs (freqToX (nextLo) - x) < 10.f) f = nextLo; if (std::abs (freqToX (20000.0) - x) < 6.f) f = 20000.0;
+        f = std::min (nextLo, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f); layoutPanel();
+    }
+}
+void TitMbEditor::mouseUp (const juce::MouseEvent&) { drag = NoDrag; }
+void TitMbEditor::mouseMove (const juce::MouseEvent& e)
+{
+    auto cur = juce::MouseCursor::NormalCursor; const auto pt = e.position;
+    for (int s : activeSlots())
+    {
+        if (std::hypot (pt.x - freqToX (std::sqrt (lo (s) * hi (s))), pt.y - zeroY()) < 10.f) { cur = juce::MouseCursor::DraggingHandCursor; break; }
+        for (double ed : { lo (s), hi (s) }) if (ed > 20.5 && ed < 19990.0 && std::abs (pt.x - freqToX (ed)) < 6.f) cur = juce::MouseCursor::LeftRightResizeCursor;
+    }
+    setMouseCursor (cur);
+}
+bool TitMbEditor::keyPressed (const juce::KeyPress& k)
+{
+    if ((k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) && selected >= 0) { deleteBand (selected); return true; }
+    if (k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)) { proc.undo(); return true; }
+    if (k == juce::KeyPress ('y', juce::ModifierKeys::commandModifier, 0)) { proc.redo(); return true; }
+    return false;
+}
+
+// ---- temporizador: lee el analizador y refresca la interfaz
+void TitMbEditor::timerCallback()
+{
+    const double sr = proc.sampleRate.load();
+    if (sr != specSr) { specSr = sr; specPre.prepare (sr, 20.0, 20000.0, 6.0); specPost.prepare (sr, 20.0, 20000.0, 6.0); }
+    auto pull = [] (juce::AbstractFifo& f, std::vector<float>& buf, Spectrum& sp) {
+        int s1, z1, s2, z2; f.prepareToRead (f.getNumReady(), s1, z1, s2, z2);
+        for (int i = 0; i < z1; ++i) sp.push (buf[(size_t) (s1 + i)]); for (int i = 0; i < z2; ++i) sp.push (buf[(size_t) (s2 + i)]); f.finishedRead (z1 + z2); };
+    pull (proc.preFifo, proc.preBuf, specPre); pull (proc.postFifo, proc.postBuf, specPost);
+    if (analyzerMode == 1 || analyzerMode == 3) specPre.compute (0.6f);
+    if (analyzerMode == 2 || analyzerMode == 3) specPost.compute (0.6f);
+    for (int s = 0; s < kMaxUserBands; ++s) grSmooth[s] += 0.35f * (proc.grDb[s].load() - grSmooth[s]);
+    if (selected >= 0 && ! on (selected)) selectBand (-1);
+    const float target = selected >= 0 ? 1.f : 0.f; const float old = panelAnim; panelAnim += (target - panelAnim) * 0.35f; if (std::abs (target - panelAnim) < 0.01f) panelAnim = target;
+    if (panelAnim != old) layoutPanel();
+    panel.setVisible (panelAnim > 0.01f); if (panel.isVisible() && selected >= 0) panel.refresh();
+    bAB.setButtonText (proc.currentAB() == 0 ? "A" : "B"); bUndo.setEnabled (proc.canUndo()); bRedo.setEnabled (proc.canRedo());
+    bPreset.setButtonText (presetName.isNotEmpty() ? presetName : "Sin preset");
+    static const char* an[4] = { "Off", "Pre", "Post", "Pre+Post" }; bAnalyzer.setButtonText (juce::String ("Analizador: ") + an[analyzerMode]);
+    static const char* sl[4] = { "24", "48", "72", "96" }; bSlope.setButtonText (juce::String ("Pendiente ") + sl[juce::jlimit (0, 3, (int) proc.getParam ("slope"))] + " dB/oct");
+    bScale.setButtonText ("+/-" + juce::String ((int) gScale) + " dB");
+    bLook.setToggleState (proc.getParam ("lookon") > 0.5f, juce::dontSendNotification); bAuto.setToggleState (proc.getParam ("autogain") > 0.5f, juce::dontSendNotification);
+    if (! sWet.isMouseButtonDown()) sWet.setValue (proc.getParam ("drywet"), juce::dontSendNotification);
+    if (! sOut.isMouseButtonDown()) sOut.setValue (proc.getParam ("outgain"), juce::dontSendNotification);
+    repaint (dispArea().toNearestInt());
+}
+
+void TitMbEditor::resized()
+{
+    const int w = getWidth(), h = getHeight();
+    bAB.setBounds (10, 8, 36, 26); bCopy.setBounds (50, 8, 58, 26); bUndo.setBounds (114, 8, 30, 26); bRedo.setBounds (148, 8, 30, 26);
+    bPreset.setBounds (w / 2 - 130, 8, 260, 26); bSettings.setBounds (w - 90, 8, 80, 26);
+    const int fy = h - 32;
+    bAnalyzer.setBounds (10, fy, 150, 26); bLook.setBounds (166, fy, 90, 26); bSlope.setBounds (262, fy, 150, 26); bAuto.setBounds (418, fy, 80, 26); bScale.setBounds (504, fy, 78, 26);
+    lWet.setBounds (w - 440, fy, 60, 26); sWet.setBounds (w - 380, fy, 170, 26); lOut.setBounds (w - 200, fy, 50, 26); sOut.setBounds (w - 150, fy, 140, 26);
+    layoutPanel();
+}
+
+// ---- dibujo
+void TitMbEditor::drawAnalyzer (juce::Graphics& g, const juce::Rectangle<float>& d)
+{
+    auto draw = [&] (Spectrum& sp, juce::Colour c, bool fill) {
+        const int nb = sp.numBars(); if (nb < 2) return;
+        if (! fftMode)
+        {
+            for (int b = 0; b < nb; ++b)
+            {
+                const float x0 = freqToX (sp.edges[(size_t) b]), x1 = freqToX (sp.edges[(size_t) b + 1]); if (x1 <= x0 + 0.5f) continue;
+                const float y = dbToY (sp.smooth[(size_t) b]); g.setColour (c.withAlpha (fill ? 0.35f : 0.55f));
+                if (fill) g.fillRect (x0 + 0.5f, y, x1 - x0 - 1.f, d.getBottom() - y); else g.drawRect (x0 + 0.5f, y, x1 - x0 - 1.f, 1.5f);
+            }
+        }
+        else
+        {
+            juce::Path p; bool first = true;
+            for (int b = 0; b < nb; ++b) { const float x = freqToX (std::sqrt (sp.edges[(size_t) b] * sp.edges[(size_t) b + 1])), y = dbToY (sp.smooth[(size_t) b]); if (first) { p.startNewSubPath (x, y); first = false; } else p.lineTo (x, y); }
+            if (fill) { juce::Path f (p); f.lineTo (freqToX (20000.0), d.getBottom()); f.lineTo (freqToX (20.0), d.getBottom()); f.closeSubPath(); g.setColour (c.withAlpha (0.28f)); g.fillPath (f); }
+            g.setColour (c.withAlpha (fill ? 0.8f : 0.6f)); g.strokePath (p, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
+        }
+    };
+    if (analyzerMode == 1 || analyzerMode == 3) draw (specPre, juce::Colour (0xffb0b0c0), analyzerMode == 1);
+    if (analyzerMode == 2 || analyzerMode == 3) draw (specPost, juce::Colour (0xffff4fc3), true);
+}
+
+void TitMbEditor::paint (juce::Graphics& g)
+{
+    const int W = getWidth(), H = getHeight();
+    if (bg.isValid()) { const float s = juce::jmax ((float) W / (float) bg.getWidth(), (float) H / (float) bg.getHeight()); const int w = (int) (bg.getWidth() * s), h = (int) (bg.getHeight() * s);
+        g.drawImage (bg, (W - w) / 2, (H - h) / 2, w, h, 0, 0, bg.getWidth(), bg.getHeight()); }
+    else g.fillAll (juce::Colour (0xff101014));
+    g.setColour (juce::Colour (0x66000000)); g.fillAll();
+    const auto d = dispArea(); g.setColour (juce::Colour (0x44000000)); g.fillRect (d);
+
+    // rejilla
+    g.setFont (juce::FontOptions (11.f));
+    for (double f : { 20., 30., 40., 50., 60., 70., 80., 90., 100., 200., 300., 400., 500., 600., 700., 800., 900., 1000., 2000., 3000., 4000., 5000., 6000., 7000., 8000., 9000., 10000., 20000. })
+    { const float x = freqToX (f); g.setColour (juce::Colour (f == 100. || f == 1000. || f == 10000. ? 0x30ffffff : 0x14ffffff)); g.drawVerticalLine ((int) x, d.getY(), d.getBottom()); }
+    for (double f : { 50., 100., 200., 500., 1000., 2000., 5000., 10000., 20000. })
+    { g.setColour (juce::Colour (0xaaa0a0aa)); g.drawText (f >= 1000 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f), (int) freqToX (f) - 20, (int) d.getBottom() - 16, 40, 14, juce::Justification::centred); }
+    for (int i = -4; i <= 4; ++i)
+    { const double v = i * gScale / 4.0; const float y = gainToY (v); g.setColour (juce::Colour (0x18ffffff)); g.drawHorizontalLine ((int) y, d.getX(), d.getRight());
+      g.setColour (juce::Colour (0xffe8a530).withAlpha (0.85f)); g.drawText ((v > 0 ? "+" : "") + juce::String (v, gScale < 6 ? 1 : 0), (int) d.getRight() - 90, (int) y - 7, 32, 14, juce::Justification::centredRight); }
+    for (int db = 0; db >= -100; db -= 10) { g.setColour (juce::Colour (0x99a0a0aa)); g.drawText (juce::String (db), (int) d.getRight() - 38, (int) dbToY (db) - 7, 34, 14, juce::Justification::centredRight); }
+
+    drawAnalyzer (g, d);
+
+    // bandas
+    const float zy = zeroY();
+    for (int s : activeSlots())
+    {
+        const auto col = bandColour (s); const bool sel = (s == selected);
+        const bool dim = proc.getParam (bandId (s, "mute")) > 0.5f || proc.getParam (bandId (s, "byp")) > 0.5f;
+        const float x0 = freqToX (lo (s)), x1 = freqToX (hi (s)); if (x1 <= x0) continue; const float a = dim ? 0.5f : 1.f;
+        g.setGradientFill (juce::ColourGradient (col.withAlpha ((sel ? 0.32f : 0.22f) * a), 0.f, d.getY(), col.withAlpha (0.05f * a), 0.f, d.getBottom(), false)); g.fillRect (x0, d.getY(), x1 - x0, d.getHeight());
+        g.setColour (col.withAlpha ((sel ? 0.8f : 0.5f) * a)); if (lo (s) > 20.5) g.drawVerticalLine ((int) x0, d.getY(), d.getBottom()); if (hi (s) < 19990.0) g.drawVerticalLine ((int) x1, d.getY(), d.getBottom());
+        // curva de reduccion / subida en tiempo real (campana)
+        const float gy = gainToY (grSmooth[s]); juce::Path p; p.startNewSubPath (x0, zy);
+        for (int i = 0; i <= 48; ++i) { const float t = (float) i / 48.f, w = std::sin (juce::MathConstants<float>::pi * t); p.lineTo (x0 + t * (x1 - x0), zy + (gy - zy) * w * w); }
+        juce::Path f (p); f.closeSubPath(); g.setColour (col.withAlpha (0.38f * a)); g.fillPath (f); g.setColour (col.withAlpha (0.95f * a)); g.strokePath (p, juce::PathStrokeType (1.6f));
+    }
+    g.setColour (kOrange); g.drawHorizontalLine ((int) zy, d.getX(), d.getRight());
+    for (int s : activeSlots())
+    {
+        const auto col = bandColour (s); const float cx = freqToX (std::sqrt (lo (s) * hi (s)));
+        g.setColour (col); g.fillEllipse (cx - 6.f, zy - 6.f, 12.f, 12.f); g.setColour (s == selected ? juce::Colours::white : col.brighter (0.6f)); g.drawEllipse (cx - 6.f, zy - 6.f, 12.f, 12.f, s == selected ? 2.f : 1.f);
+        for (double e : { lo (s), hi (s) }) if (e > 20.5 && e < 19990.0)
+        { const float ex = freqToX (e); g.setColour (juce::Colour (0xcc202024)); g.fillRoundedRectangle (ex - 6.f, zy - 6.f, 12.f, 12.f, 3.f); g.setColour (col.withAlpha (0.9f)); g.drawRoundedRectangle (ex - 6.f, zy - 6.f, 12.f, 12.f, 3.f, 1.2f); }
+    }
+    if (selected >= 0)    // botones S y M
+    {
+        const float x0 = freqToX (lo (selected)) + 4.f; const bool so = proc.getParam (bandId (selected, "solo")) > 0.5f, mu = proc.getParam (bandId (selected, "mute")) > 0.5f;
+        juce::Rectangle<float> sR (x0, d.getY() + 6.f, 18.f, 18.f), mR (x0, d.getY() + 28.f, 18.f, 18.f);
+        g.setColour (so ? juce::Colour (0xffffd24a) : juce::Colour (0xaa202028)); g.fillRoundedRectangle (sR, 3.f); g.setColour (so ? juce::Colours::black : juce::Colours::white); g.drawText ("S", sR.toNearestInt(), juce::Justification::centred);
+        g.setColour (mu ? juce::Colour (0xffff5a5a) : juce::Colour (0xaa202028)); g.fillRoundedRectangle (mR, 3.f); g.setColour (mu ? juce::Colours::black : juce::Colours::white); g.drawText ("M", mR.toNearestInt(), juce::Justification::centred);
+    }
+    if (activeSlots().empty()) { g.setColour (juce::Colour (0x99ffffff)); g.setFont (juce::FontOptions (15.f)); g.drawText ("Haz click en el espectro para crear una banda", d.toNearestInt(), juce::Justification::centred); }
+    // niveles
+    g.setColour (juce::Colour (0xffc8c8d0)); g.setFont (juce::FontOptions (11.f));
+    g.drawText ("IN " + juce::String (proc.inPeakDb.load(), 1) + "   OUT " + juce::String (proc.outPeakDb.load(), 1) + " dB", getWidth() - 270, 10, 180, 22, juce::Justification::centredRight);
+}

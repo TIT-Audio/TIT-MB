@@ -1,0 +1,77 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "TitMbCore.h"
+
+// Identificadores de parametros de cada banda: b1_thr, b2_ratio ...
+inline juce::String bandId (int slot, const char* name) { return "b" + juce::String (slot + 1) + "_" + name; }
+
+class TitMbProcessor : public juce::AudioProcessor
+{
+public:
+    TitMbProcessor();
+    void prepareToPlay (double sr, int bs) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& l) const override
+    {
+        if (l.getMainOutputChannelSet() != juce::AudioChannelSet::stereo() || l.getMainInputChannelSet() != juce::AudioChannelSet::stereo()) return false;
+        auto sc = l.getChannelSet (true, 1); return sc.isDisabled() || sc == juce::AudioChannelSet::stereo() || sc == juce::AudioChannelSet::mono();
+    }
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return "TIT MB"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    // ---- ajustes globales (fichero TITMB.settings) ----
+    static juce::File settingsFile();
+    static juce::String settingStr (const juce::String& key, const juce::String& def);
+    static void setSettingStr (const juce::String& key, const juce::String& v);
+    static int  settingInt (const juce::String& key, int def) { return settingStr (key, juce::String (def)).getIntValue(); }
+    static void setSettingInt (const juce::String& key, int v) { setSettingStr (key, juce::String (v)); }
+
+    // ---- presets, A/B, copiar/pegar, deshacer/rehacer ----
+    static juce::File presetDir();
+    juce::StringArray listPresets() const;
+    bool savePreset (const juce::String& name);
+    bool loadPreset (const juce::String& name);
+    void pushUndo();                       // llamar ANTES de un cambio hecho por el usuario
+    void undo(); void redo();
+    bool canUndo() const { return ! undoStack.empty(); }
+    bool canRedo() const { return ! redoStack.empty(); }
+    void toggleAB();                       // cambia entre A y B
+    int  currentAB() const { return abIndex; }
+    void copyToOther();                    // copia la ranura actual a la otra
+    void copyToClipboard(); bool pasteFromClipboard();
+    void setParam (const juce::String& id, float realValue);   // cambia un parametro con gesto completo
+    float getParam (const juce::String& id) const;
+
+    // ---- lecturas (audio -> interfaz) ----
+    juce::AudioProcessorValueTreeState apvts;
+    std::atomic<float> grDb[titmb::kMaxUserBands];   // ganancia aplicada por banda (dB, - = reduce)
+    std::atomic<float> inPeakDb { -120.f }, outPeakDb { -120.f };
+    std::atomic<double> sampleRate { 48000.0 };
+    juce::AbstractFifo preFifo { 65536 }, postFifo { 65536 };
+    std::vector<float> preBuf = std::vector<float> (65536), postBuf = std::vector<float> (65536);
+    int editorWidth = 1100, editorHeight = 680;
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    // ordena las bandas activas por frecuencia y rellena los parametros del motor; devuelve nº de segmentos
+    int buildEngineParams (titmb::Params& p, int* segToSlot) const;
+
+private:
+    void loadStateTree (const juce::ValueTree& t);
+    titmb::Engine engine; int lastLatency = -1;
+    std::atomic<float>* rp (const juce::String& id) const { return apvts.getRawParameterValue (id); }
+    std::vector<juce::ValueTree> undoStack, redoStack; juce::ValueTree abState[2]; int abIndex = 0;
+    float peakIn = 0.f, peakOut = 0.f;
+    juce::AudioBuffer<float> scTmp;
+};
