@@ -412,10 +412,13 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
         f = std::min (nextLo, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f); layoutPanel();
     }
 }
-void TitMbEditor::mouseUp (const juce::MouseEvent&) { drag = NoDrag; dragSlope = false; slopeTipOn = false; repaint(); }
+void TitMbEditor::mouseUp (const juce::MouseEvent&) { drag = NoDrag; dragSlope = false; slopeTipOn = false; hoverSlot = -1; repaint(); }
 void TitMbEditor::mouseMove (const juce::MouseEvent& e)
 {
     auto cur = juce::MouseCursor::NormalCursor; const auto pt = e.position;
+    { int hs = -1; bool hh = false; for (int s : activeSlots()) for (int k = 0; k < 2; ++k) { const double ed = k == 0 ? lo (s) : hi (s); if (ed > 20.5 && ed < 19990.0 && std::abs (pt.x - freqToX (ed)) < 8.f) { hs = s; hh = k == 1; } }
+      const bool tip = hs >= 0 && std::abs (pt.y - zeroY()) < 12.f;
+      if (hs != hoverSlot || hh != hoverHi || tip != slopeTipOn) { hoverSlot = hs; hoverHi = hh; if (drag == NoDrag) { slopeTipOn = tip; if (tip) { slopeTipSlot = hs; slopeTipHi = hh; slopeTipIdx = (int) proc.getParam (bandId (hs, hh ? "shi" : "slo")); } } repaint(); } }
     for (int s : activeSlots())
     {
         if (std::hypot (pt.x - freqToX (std::sqrt (lo (s) * hi (s))), pt.y - zeroY()) < 10.f) { cur = juce::MouseCursor::DraggingHandCursor; break; }
@@ -534,12 +537,27 @@ void TitMbEditor::paint (juce::Graphics& g)
         juce::Path f (p); f.closeSubPath(); g.setColour (col.withAlpha (0.38f * a)); g.fillPath (f); g.setColour (col.withAlpha (0.95f * a)); g.strokePath (p, juce::PathStrokeType (1.6f));
     }
     g.setColour (kOrange); g.drawHorizontalLine ((int) zy, d.getX(), d.getRight());
+    {   // curva amarilla: respuesta total (suma de las campanas de cada banda)
+        juce::Path tot; const int N = 160; bool any = false;
+        for (int i = 0; i <= N; ++i)
+        {
+            const float x = d.getX() + d.getWidth() * (float) i / N; const double f = xToFreq (x); float y = zy;
+            for (int s : activeSlots()) if (f >= lo (s) && f <= hi (s)) { const double t = (std::log (f) - std::log (lo (s))) / std::max (1e-6, std::log (hi (s)) - std::log (lo (s))); const float w = (float) std::sin (juce::MathConstants<double>::pi * t); y += (gainToY (grSmooth[s]) - zy) * w * w; }
+            if (! any) { tot.startNewSubPath (x, y); any = true; } else tot.lineTo (x, y);
+        }
+        g.setColour (juce::Colour (0xffffb830)); g.strokePath (tot, juce::PathStrokeType (2.f));
+    }
     for (int s : activeSlots())
     {
         const auto col = bandColour (s); const float cx = freqToX (std::sqrt (lo (s) * hi (s)));
         g.setColour (col); g.fillEllipse (cx - 6.f, zy - 6.f, 12.f, 12.f); g.setColour (s == selected ? juce::Colours::white : col.brighter (0.6f)); g.drawEllipse (cx - 6.f, zy - 6.f, 12.f, 12.f, s == selected ? 2.f : 1.f);
-        for (double e : { lo (s), hi (s) }) if (e > 20.5 && e < 19990.0)
-        { const float ex = freqToX (e); g.setColour (juce::Colour (0xcc202024)); g.fillRoundedRectangle (ex - 6.f, zy - 6.f, 12.f, 12.f, 3.f); g.setColour (col.withAlpha (0.9f)); g.drawRoundedRectangle (ex - 6.f, zy - 6.f, 12.f, 12.f, 3.f, 1.2f); }
+        for (int k = 0; k < 2; ++k)
+        {
+            const double e = k == 0 ? lo (s) : hi (s); if (! (e > 20.5 && e < 19990.0)) continue;
+            if (! ((hoverSlot == s && hoverHi == (k == 1)) || (slopeTipOn && slopeTipSlot == s && slopeTipHi == (k == 1)))) continue;
+            const float ex = freqToX (e); g.setColour (juce::Colour (0xe0202024)); g.fillRoundedRectangle (ex - 8.f, zy - 8.f, 16.f, 16.f, 4.f); g.setColour (kOrange); g.drawRoundedRectangle (ex - 8.f, zy - 8.f, 16.f, 16.f, 4.f, 1.3f);
+            juce::Path ch; ch.startNewSubPath (ex - 4.f, zy + 2.5f); ch.lineTo (ex, zy - 3.f); ch.lineTo (ex + 4.f, zy + 2.5f); g.strokePath (ch, juce::PathStrokeType (1.5f));
+        }
     }
     if (slopeTipOn && slopeTipSlot >= 0)
     {
