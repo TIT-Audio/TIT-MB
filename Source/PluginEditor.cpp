@@ -81,7 +81,7 @@ void ControlPanel::refresh()
 void ControlPanel::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (1.f);
-    g.setColour (juce::Colour (0xe0121216)); g.fillRoundedRectangle (r, 8.f);
+    g.setColour (juce::Colour (0x70121216)); g.fillRoundedRectangle (r, 8.f);
     g.setColour (look.accent.withAlpha (0.6f)); g.drawRoundedRectangle (r, 8.f, 1.2f);
     g.setColour (juce::Colour (0xffc8c8d0)); g.setFont (juce::FontOptions (11.f, juce::Font::bold));
     g.drawText ("MODE", 470, 32, 90, 14, juce::Justification::centredLeft); g.drawText ("SIDE CHAIN", 470, 106, 120, 14, juce::Justification::centredLeft);
@@ -132,7 +132,8 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     btn (bOs, "", [this] { proc.pushUndo(); proc.setParam ("os", (float) (((int) proc.getParam ("os") + 1) % 4)); });
     btn (bSlope, "", [this] { proc.pushUndo(); const float v = (float) (((int) proc.getParam ("slope") + 1) % 4); proc.setParam ("slope", v); for (int s = 0; s < 6; ++s) { proc.setParam (bandId (s, "slo"), v); proc.setParam (bandId (s, "shi"), v); } });
     btn (bAuto, "Autogain", [this] { proc.pushUndo(); proc.setParam ("autogain", proc.getParam ("autogain") > 0.5f ? 0.f : 1.f); });
-    btn (bScale, "", [this] { static const double sc[5] = { 3, 6, 12, 24, 36 }; int i = 0; for (int k = 0; k < 5; ++k) if (sc[k] == gScale) i = k; gScale = sc[(i + 1) % 5]; });
+    btn (bScale, "", [this] { juce::PopupMenu m; static const double sc[6] = { 3, 6, 12, 18, 24, 36 }; for (int k = 0; k < 6; ++k) m.addItem (k + 1, "+/- " + juce::String ((int) sc[k]) + " dB", true, sc[k] == gScale);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&bScale), [this] (int r) { static const double s2[6] = { 3, 6, 12, 18, 24, 36 }; if (r >= 1 && r <= 6) { gScale = s2[r - 1]; repaint(); } }); });
     auto sl = [this] (juce::Slider& s, juce::Label& l, const char* param, const char* name, const char* suffix) {
         s.setSliderStyle (juce::Slider::LinearHorizontal); s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 18); s.setTextValueSuffix (suffix);
         if (auto* pp = proc.apvts.getParameter (param)) { auto r = pp->getNormalisableRange(); s.setNormalisableRange (juce::NormalisableRange<double> (r.start, r.end, r.interval, r.skew)); }
@@ -270,6 +271,7 @@ void TitMbEditor::showSettings()
     m.addSectionHeader ("Colores de las bandas");
     m.addItem (10, "Por orden de creacion", true, colMode == 0); m.addItem (11, "Por rango de frecuencia", true, colMode == 1);
     m.addItem (12, "Elegir colores y rangos..."); m.addItem (13, "Restablecer colores");
+    m.addSectionHeader ("Escala de dB al subir el rango"); const int as = TitMbProcessor::settingInt ("autoscale", 0); m.addItem (30, "Fija (por defecto)", true, as == 0); m.addItem (31, "Crece sola al arrastrar", true, as == 1);
     m.addSectionHeader ("Autogain al arrancar"); const int ag = TitMbProcessor::settingInt ("autogain", 0); m.addItem (20, "Apagado", true, ag == 0); m.addItem (21, "Encendido", true, ag == 1);
     m.addSectionHeader ("Preset de arranque"); m.addItem (22, "Usar el preset actual" + (presetName.isNotEmpty() ? juce::String (" (") + presetName + ")" : juce::String()), presetName.isNotEmpty());
     m.addItem (23, "Ninguno (arranca sin bandas)", true, TitMbProcessor::settingStr ("startupPreset", "").isEmpty());
@@ -280,6 +282,7 @@ void TitMbEditor::showSettings()
         else if (r == 5 || r == 6) TitMbProcessor::setSettingInt ("analyzer", r - 5);
         else if (r == 10 || r == 11) { TitMbProcessor::setSettingInt ("colmode", r - 10); reloadColours(); }
         else if (r == 13) { for (int i = 1; i <= 6; ++i) { TitMbProcessor::setSettingStr ("col" + juce::String (i), ""); TitMbProcessor::setSettingStr ("rng" + juce::String (i), ""); } reloadColours(); }
+        else if (r == 30 || r == 31) TitMbProcessor::setSettingInt ("autoscale", r - 30);
         else if (r == 20 || r == 21) TitMbProcessor::setSettingInt ("autogain", r - 20);
         else if (r == 22) TitMbProcessor::setSettingStr ("startupPreset", presetName);
         else if (r == 23) TitMbProcessor::setSettingStr ("startupPreset", "");
@@ -406,7 +409,13 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
         const double oct = (e.position.x - e.getMouseDownPosition().x) / (double) d.getWidth() * std::log2 (1000.0);
         double f = std::pow (2.0, oct); f = juce::jlimit (prevHi / dragLo0, nextLo / dragHi0, f);
         proc.setParam (key ("lo"), (float) (dragLo0 * f)); proc.setParam (key ("hi"), (float) (dragHi0 * f));
-        proc.setParam (key ("range"), juce::jlimit (0.f, 60.f, dragRange0 + (float) (dragStartY - e.position.y) * 0.25f));
+        {   // el rango sigue al raton sobre la escala de dB (arrastrar hacia abajo = mas reduccion en los tipos "down")
+            const int ty = (int) proc.getParam (bandId (dragSlot, "type")); const double sgn = (ty == 0 || ty == 2) ? -1.0 : 1.0;
+            const double dB = (dragStartY - e.position.y) / (0.28 * d.getHeight()) * gScale;
+            const float r = juce::jlimit (0.f, 60.f, (float) (dragRange0 + sgn * dB)); proc.setParam (key ("range"), r);
+            if (TitMbProcessor::settingInt ("autoscale", 0) == 1) { static const double sc[6] = { 3, 6, 12, 18, 24, 36 }; for (double v : sc) if (v >= r) { if (v > gScale) gScale = v; break; } }
+            tipText = "Band " + juce::String (dragSlot + 1) + " Range " + juce::String ((float) (sgn * r), 2) + " dB"; tipX = freqToX (std::sqrt (lo (dragSlot) * hi (dragSlot)));
+        }
         layoutPanel();
     }
     else if (drag == EdgeLo)
@@ -420,7 +429,7 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
         f = std::min (nextLo, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f); layoutPanel();
     }
 }
-void TitMbEditor::mouseUp (const juce::MouseEvent&) { drag = NoDrag; dragSlope = false; slopeTipOn = false; hoverSlot = -1; repaint(); }
+void TitMbEditor::mouseUp (const juce::MouseEvent&) { tipText = {}; drag = NoDrag; dragSlope = false; slopeTipOn = false; hoverSlot = -1; repaint(); }
 void TitMbEditor::mouseMove (const juce::MouseEvent& e)
 {
     auto cur = juce::MouseCursor::NormalCursor; const auto pt = e.position;
@@ -464,7 +473,7 @@ void TitMbEditor::timerCallback()
     { static const char* os[4] = { "Sobremuestreo: no", "Sobremuestreo x2", "Sobremuestreo x4", "Sobremuestreo x8" }; bOs.setButtonText (os[juce::jlimit (0, 3, (int) proc.getParam ("os"))]); }
     { static const char* ph[3] = { "Fase: dinamica", "Fase: lineal", "Fase: minima" }; bPhase.setButtonText (ph[juce::jlimit (0, 2, (int) proc.getParam ("phase"))]); }
     static const char* sl[4] = { "24", "48", "72", "96" }; bSlope.setButtonText (juce::String ("Pendiente ") + sl[juce::jlimit (0, 3, (int) proc.getParam ("slope"))] + " dB/oct");
-    bScale.setButtonText ("+/-" + juce::String ((int) gScale) + " dB");
+    bScale.setButtonText (juce::String ((int) gScale) + " dB");
     bLook.setToggleState (proc.getParam ("lookon") > 0.5f, juce::dontSendNotification); bAuto.setToggleState (proc.getParam ("autogain") > 0.5f, juce::dontSendNotification);
     if (! sWet.isMouseButtonDown()) sWet.setValue (proc.getParam ("drywet"), juce::dontSendNotification);
     if (! sOut.isMouseButtonDown()) sOut.setValue (proc.getParam ("outgain"), juce::dontSendNotification);
@@ -478,7 +487,8 @@ void TitMbEditor::resized()
     bPreset.setBounds (w / 2 - 130, 8, 260, 26); bSettings.setBounds (w - 90, 8, 80, 26);
     const int fy1 = h - 62, fy2 = h - 32;   // dos filas: botones arriba, Dry/Wet y Salida abajo (nada se solapa)
     int x = 10; auto put = [&] (juce::Component& b, int wd) { b.setBounds (x, fy1, wd, 26); x += wd + 6; };
-    put (bAnalyzer, 160); put (bLook, 100); put (bSlope, 170); put (bAuto, 90); put (bScale, 90); put (bPhase, 150); put (bOs, 170);
+    put (bAnalyzer, 160); put (bLook, 100); put (bSlope, 170); put (bAuto, 90); put (bPhase, 150); put (bOs, 170);
+    bScale.setBounds ((int) dispArea().getRight() - 170, (int) dispArea().getY() + 6, 62, 22);
     lWet.setBounds (10, fy2, 70, 26); sWet.setBounds (84, fy2, 220, 26); lOut.setBounds (330, fy2, 60, 26); sOut.setBounds (394, fy2, 200, 26);
     layoutPanel();
 }
@@ -523,7 +533,9 @@ void TitMbEditor::paint (juce::Graphics& g)
     for (double f : { 20., 30., 40., 50., 60., 70., 80., 90., 100., 200., 300., 400., 500., 600., 700., 800., 900., 1000., 2000., 3000., 4000., 5000., 6000., 7000., 8000., 9000., 10000., 20000. })
     { const float x = freqToX (f); g.setColour (juce::Colour (f == 100. || f == 1000. || f == 10000. ? 0x30ffffff : 0x14ffffff)); g.drawVerticalLine ((int) x, d.getY(), d.getBottom()); }
     for (double f : { 50., 100., 200., 500., 1000., 2000., 5000., 10000., 20000. })
-    { g.setColour (juce::Colour (0xaaa0a0aa)); g.drawText (f >= 1000 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f), (int) freqToX (f) - 20, (int) d.getBottom() - 16, 40, 14, juce::Justification::centred); }
+    { const juce::String t = f >= 1000 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f); const int cx = (int) freqToX (f);
+      g.setColour (juce::Colour (0xb0000000)); g.fillRoundedRectangle ((float) cx - 16.f, d.getBottom() - 19.f, 32.f, 16.f, 4.f);
+      g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (t, cx - 20, (int) d.getBottom() - 19, 40, 16, juce::Justification::centred); }
     for (int i = -4; i <= 4; ++i)
     { const double v = i * gScale / 4.0; const float y = gainToY (v); g.setColour (juce::Colour (0x18ffffff)); g.drawHorizontalLine ((int) y, d.getX(), d.getRight());
       g.setColour (juce::Colour (0xffe8a530).withAlpha (0.85f)); g.drawText ((v > 0 ? "+" : "") + juce::String (v, gScale < 6 ? 1 : 0), (int) d.getRight() - 90, (int) y - 7, 32, 14, juce::Justification::centredRight); }
@@ -540,19 +552,24 @@ void TitMbEditor::paint (juce::Graphics& g)
         const float x0 = freqToX (lo (s)), x1 = freqToX (hi (s)); if (x1 <= x0) continue; const float a = dim ? 0.5f : 1.f;
         g.setGradientFill (juce::ColourGradient (col.withAlpha ((sel ? 0.32f : 0.22f) * a), 0.f, d.getY(), col.withAlpha (0.05f * a), 0.f, d.getBottom(), false)); g.fillRect (x0, d.getY(), x1 - x0, d.getHeight());
         g.setColour (col.withAlpha ((sel ? 0.8f : 0.5f) * a)); if (lo (s) > 20.5) g.drawVerticalLine ((int) x0, d.getY(), d.getBottom()); if (hi (s) < 19990.0) g.drawVerticalLine ((int) x1, d.getY(), d.getBottom());
-        // curva de reduccion / subida en tiempo real: meseta plana con los flancos de la pendiente del crossover (como Pro-MB)
+        // curvas de la banda: el rango posible (suave, siempre visible) y la reduccion / subida en tiempo real (meseta con los flancos del crossover)
         {
-            const double G = std::pow (10.0, grSmooth[s] / 20.0); juce::Path line, fill; bool any = false; float xa = 0.f, xb = 0.f;
-            const int N = 220;
-            for (int i = 0; i <= N; ++i)
+            auto curve = [&] (double gdb, float fillA, float lineA, float thick)
             {
-                const float x = d.getX() + d.getWidth() * (float) i / N; const double mg = bandMag (s, xToFreq (x));
-                const float y = gainToY (20.0 * std::log10 (std::max (1e-4, 1.0 + (G - 1.0) * mg)));
-                if (! any) { line.startNewSubPath (x, y); fill.startNewSubPath (x, zy); fill.lineTo (x, y); xa = x; any = true; } else { line.lineTo (x, y); fill.lineTo (x, y); }
-                xb = x;
-            }
-            fill.lineTo (xb, zy); fill.closeSubPath();
-            g.setColour (col.withAlpha (0.38f * a)); g.fillPath (fill); g.setColour (col.withAlpha (0.95f * a)); g.strokePath (line, juce::PathStrokeType (1.6f));
+                const double G = std::pow (10.0, gdb / 20.0); juce::Path line, fill; bool any = false; float xb = 0.f; const int N = 220;
+                for (int i = 0; i <= N; ++i)
+                {
+                    const float x = d.getX() + d.getWidth() * (float) i / N; const double mg = bandMag (s, xToFreq (x));
+                    const float y = gainToY (20.0 * std::log10 (std::max (1e-4, 1.0 + (G - 1.0) * mg)));
+                    if (! any) { line.startNewSubPath (x, y); fill.startNewSubPath (x, zy); fill.lineTo (x, y); any = true; } else { line.lineTo (x, y); fill.lineTo (x, y); }
+                    xb = x;
+                }
+                fill.lineTo (xb, zy); fill.closeSubPath();
+                g.setColour (col.withAlpha (fillA * a)); g.fillPath (fill); g.setColour (col.withAlpha (lineA * a)); g.strokePath (line, juce::PathStrokeType (thick));
+            };
+            const int ty = (int) proc.getParam (bandId (s, "type")); const double rg = proc.getParam (bandId (s, "range")) * ((ty == 0 || ty == 2) ? -1.0 : 1.0);
+            curve (rg, sel ? 0.20f : 0.13f, sel ? 0.75f : 0.5f, 1.2f);
+            curve (grSmooth[s], 0.38f, 0.95f, 1.6f);
         }
     }
     g.setColour (kOrange); g.drawHorizontalLine ((int) zy, d.getX(), d.getRight());
@@ -578,6 +595,11 @@ void TitMbEditor::paint (juce::Graphics& g)
             const float ex = freqToX (e); g.setColour (juce::Colour (0xe0202024)); g.fillRoundedRectangle (ex - 8.f, zy - 8.f, 16.f, 16.f, 4.f); g.setColour (kOrange); g.drawRoundedRectangle (ex - 8.f, zy - 8.f, 16.f, 16.f, 4.f, 1.3f);
             juce::Path ch; ch.startNewSubPath (ex - 4.f, zy + 2.5f); ch.lineTo (ex, zy - 3.f); ch.lineTo (ex + 4.f, zy + 2.5f); g.strokePath (ch, juce::PathStrokeType (1.5f));
         }
+    }
+    if (tipText.isNotEmpty())
+    {
+        juce::Rectangle<float> r (tipX + 12.f, zy + 14.f, 190.f, 22.f); if (r.getRight() > d.getRight()) r.setX (tipX - 202.f);
+        g.setColour (juce::Colour (0xf0101014)); g.fillRoundedRectangle (r, 4.f); g.setColour (kOrange); g.drawRoundedRectangle (r, 4.f, 1.f); g.setColour (juce::Colours::white); g.drawText (tipText, r.toNearestInt(), juce::Justification::centred);
     }
     if (slopeTipOn && slopeTipSlot >= 0)
     {
