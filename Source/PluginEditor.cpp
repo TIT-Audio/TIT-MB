@@ -539,7 +539,6 @@ void TitMbEditor::paint (juce::Graphics& g)
         g.setColour (so ? juce::Colour (0xffffd24a) : juce::Colour (0xaa202028)); g.fillRoundedRectangle (sR, 3.f); g.setColour (so ? juce::Colours::black : juce::Colours::white); g.drawText ("S", sR.toNearestInt(), juce::Justification::centred);
         g.setColour (mu ? juce::Colour (0xffff5a5a) : juce::Colour (0xaa202028)); g.fillRoundedRectangle (mR, 3.f); g.setColour (mu ? juce::Colours::black : juce::Colours::white); g.drawText ("M", mR.toNearestInt(), juce::Justification::centred);
     }
-    if (activeSlots().empty()) { g.setColour (juce::Colour (0x99ffffff)); g.setFont (juce::FontOptions (15.f)); g.drawText ("Haz click en el espectro para crear una banda", d.toNearestInt(), juce::Justification::centred); }
     // niveles
     g.setColour (juce::Colour (0xffc8c8d0)); g.setFont (juce::FontOptions (11.f));
     g.drawText ("IN " + juce::String (proc.inPeakDb.load(), 1) + "   OUT " + juce::String (proc.outPeakDb.load(), 1) + " dB", getWidth() - 270, 10, 180, 22, juce::Justification::centredRight);
