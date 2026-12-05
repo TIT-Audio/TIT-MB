@@ -61,6 +61,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "freef"), n + "Free SC freq", 20.f, 20000.f, 1000.f, 0.3f);
         F (bandId (s, "freeq"), n + "Free SC Q", 0.1f, 10.f, 1.f, 0.5f);
         F (bandId (s, "look"), n + "Lookahead", 0.f, 20.f, 1.f, 1.f, 0.1f);
+        C (bandId (s, "slo"), n + "Low edge slope", { "24 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct" }, 0);
+        C (bandId (s, "shi"), n + "High edge slope", { "24 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct" }, 0);
     }
     C ("audition", "Audition", { "Off", "Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6" }, 0);
     C ("os", "Oversampling", { "Off", "2x", "4x", "8x" }, 0);
@@ -103,11 +105,11 @@ void TitMbProcessor::prepareToPlay (double sr, int bs)
 // ------------------------------------------------------------------ DSP
 void TitMbProcessor::ensureLinear (const titmb::Params& p)
 {
-    bool same = (linNSeg == p.nBands && linSlope == p.slope);
-    for (int i = 0; same && i < p.nBands - 1; ++i) same = std::abs (linXo[i] - p.xover[i]) < 1e-9;
+    bool same = (linNSeg == p.nBands);
+    for (int i = 0; same && i < p.nBands - 1; ++i) same = std::abs (linXo[i] - p.xover[i]) < 1e-9 && linXs[i] == p.xslope[i];
     if (same) return;
-    linNSeg = p.nBands; linSlope = p.slope; for (int i = 0; i < p.nBands - 1; ++i) linXo[i] = p.xover[i];
-    auto irs = titmb::designLinearBands (sampleRate, p.nBands, p.xover, p.slope, kLinN);
+    linNSeg = p.nBands; for (int i = 0; i < p.nBands - 1; ++i) { linXo[i] = p.xover[i]; linXs[i] = p.xslope[i]; }
+    auto irs = titmb::designLinearBands (sampleRate, p.nBands, p.xover, p.xslope, kLinN);
     for (int k = 0; k < p.nBands; ++k)
         for (int c = 0; c < 2; ++c)
         {
@@ -153,6 +155,13 @@ int TitMbProcessor::buildEngineParams (Params& p, int* segToSlot) const
     }
     if (na > 0 && cur < 19990.0 && ns + 1 <= kMaxBands) addFiller (20000.0);   // hueco por encima de la ultima banda
     p.nBands = ns;
+    for (int i = 0; i + 1 < ns; ++i)      // pendiente de cada crossover: borde alto de la banda de abajo, o borde bajo de la de arriba
+    {
+        int sl = p.slope;
+        if (segToSlot[i] >= 0) sl = (int) rp (bandId (segToSlot[i], "shi"))->load();
+        else if (segToSlot[i + 1] >= 0) sl = (int) rp (bandId (segToSlot[i + 1], "slo"))->load();
+        p.xslope[i] = juce::jlimit (0, 3, sl);
+    }
     return ns;
 }
 

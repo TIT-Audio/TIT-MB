@@ -21,19 +21,19 @@ inline void fftInPlace (std::vector<std::complex<double>>& a, bool inverse)
 }
 
 // nSeg segmentos separados por nSeg-1 crossovers (xo, Hz, crecientes). Devuelve nSeg respuestas de N muestras (retardo N/2).
-inline std::vector<std::vector<float>> designLinearBands (double fs, int nSeg, const double* xo, int slopeIdx, int N)
+inline std::vector<std::vector<float>> designLinearBands (double fs, int nSeg, const double* xo, const int* slopeIdx, int N)
 {
-    const int k = 2 + 2 * std::max (0, std::min (3, slopeIdx));          // orden Butterworth 2,4,6,8
+    auto kOf = [&] (int j) { return 2 + 2 * std::max (0, std::min (3, slopeIdx[j])); };   // orden Butterworth 2,4,6,8 por crossover
     std::vector<std::vector<float>> irs ((size_t) nSeg, std::vector<float> ((size_t) N, 0.f));
     std::vector<std::complex<double>> X ((size_t) N);
-    auto lp = [&] (double f, double fc) { return 1.0 / (1.0 + std::pow (f / std::max (fc, 1.0), 2.0 * k)); };
+    auto lp = [&] (double f, double fc, int j) { return 1.0 / (1.0 + std::pow (f / std::max (fc, 1.0), 2.0 * kOf (j))); };
     for (int s = 0; s < nSeg; ++s)
     {
         for (int b = 0; b <= N / 2; ++b)
         {
             const double f = b * fs / N; double m = 1.0;
-            for (int j = 0; j < s; ++j) m *= 1.0 - lp (f, xo[j]);
-            if (s < nSeg - 1) m *= lp (f, xo[s]);
+            for (int j = 0; j < s; ++j) m *= 1.0 - lp (f, xo[j], j);
+            if (s < nSeg - 1) m *= lp (f, xo[s], s);
             X[(size_t) b] = m; if (b > 0 && b < N / 2) X[(size_t) (N - b)] = m;
         }
         fftInPlace (X, true);
