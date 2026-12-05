@@ -217,8 +217,11 @@ public:
                     else if (bp.chMode == 2) ef[0] = ef[1] = lv[1];
                     else if (bp.chMode == 3) ef[0] = ef[1] = lv[0];
                     else if (bp.chMode == 4) ef[0] = ef[1] = lv[1];
-                    else { const double link = std::max (0.0, std::min (100.0, bp.stereoLink)) * 0.01; const double mx = std::max (lv[0], lv[1]);
-                           ef[0] = link * mx + (1 - link) * lv[0]; ef[1] = link * mx + (1 - link) * lv[1]; }
+                    else { // enlace estereo: mezcla lineal de amplitudes (medido en el original: L -10 / R -40, enlace 50 % -> R baja ~10,6 dB)
+                           const double link = std::max (0.0, std::min (100.0, bp.stereoLink)) * 0.01;
+                           const double a0 = std::sqrt (st.pw[0]), a1 = std::sqrt (st.pw[1]), mx = std::max (a0, a1);
+                           const double e0 = link * mx + (1 - link) * a0, e1 = link * mx + (1 - link) * a1;
+                           ef[0] = 10.0 * std::log10 (2.0 * e0 * e0 + 1e-18); ef[1] = 10.0 * std::log10 (2.0 * e1 * e1 + 1e-18); }
                     double gl[2];
                     for (int c = 0; c < 2; ++c) { const double target = staticGain (bp.dyn, ef[c]); gl[c] = db2lin (st.env[c].process (target, cA[k], cR[k], cR2[k]) + bp.dyn.gainDb); }
                     if (bp.chMode == 0) { out[0] = au[0] * gl[0]; out[1] = au[1] * gl[1]; }
