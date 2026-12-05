@@ -351,6 +351,23 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
     const auto pt = e.position; if (! dispArea().contains (pt)) return;
     if (e.mods.isPopupMenu()) { const int s = slotAt (pt.x); if (s >= 0) { selectBand (s); showBandMenu (s); } return; }
     auto d = dispArea();
+    {   // barra del side chain libre: triangulos = longitud, tramo de color = mover; clic en la linea fuera del tramo = el centro salta ahi
+        float xl, xh, fy;
+        if (freeBar (xl, xh, fy) && std::abs (pt.y - fy) < 11.f && pt.x > d.getX() + 10.f && pt.x < d.getRight() - 30.f)
+        {
+            dragSlot = selected; takeSnap(); freeX0 = pt.x;
+            if (pt.x <= xl - 15.f || pt.x >= xh + 15.f)
+            { proc.pushUndo(); dragUndone = true; proc.setParam (bandId (selected, "freef"), (float) juce::jlimit (20.0, 20000.0, xToFreq (pt.x)));
+              freeFc0 = proc.getParam (bandId (selected, "freef")); freeBw0 = 1.0 / std::max (0.1, (double) proc.getParam (bandId (selected, "freeq"))); drag = FreeMove; repaint(); return; }
+            dragUndone = false; freeFc0 = proc.getParam (bandId (selected, "freef")); freeBw0 = 1.0 / std::max (0.1, (double) proc.getParam (bandId (selected, "freeq")));
+            drag = (pt.x < xl + 4.f) ? FreeLo : (pt.x > xh - 4.f) ? FreeHi : FreeMove; return;
+        }
+    }
+    if (e.mods.isShiftDown() || e.mods.isCommandDown())   // varias bandas a la vez: Shift/Ctrl + clic las suma o las quita
+    {
+        const int s = slotAt (pt.x);
+        if (s >= 0) { if (selected >= 0 && ! anyMulti()) multi[selected] = true; multi[s] = ! multi[s]; if (! anyMulti()) multi[s] = true; selected = -1; repaint(); return; }
+    }
     if (selected >= 0)     // botones S / M de la banda elegida
     {
         const float x0 = freqToX (lo (selected)) + 4.f;
