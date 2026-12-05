@@ -79,7 +79,7 @@ private:
     bool on (int s) const { return proc.getParam (bandId (s, "on")) > 0.5f; }
     int slotAt (float x) const;                   // banda cuya franja contiene x (-1 = hueco)
     void createBandAt (double f);
-    void deleteBand (int s);
+    void deleteBand (int s); void deleteMulti();
     void selectBand (int s);
     void layoutPanel();
     void showPresetMenu(); void showCopyMenu(); void showBandMenu (int s);
@@ -97,7 +97,7 @@ private:
     float grSmooth[titmb::kMaxUserBands] = {};
     float panelAnim = 0.f;
     // arrastres
-    enum Drag { NoDrag, MoveBand, EdgeLo, EdgeHi, SlopeH, RangeDrag } drag = NoDrag; int dragSlot = -1; double dragLo0 = 0, dragHi0 = 0; float dragRange0 = 0; int dragStartY = 0; bool dragUndone = false; bool dragSlope = false; double slope0 = 24.0; bool slopeTipOn = false; juce::String tipText; float tipX = 0.f; int hoverSlot = -1; bool hoverHi = false; int slopeTipSlot = -1; bool slopeTipHi = false; double slopeTipIdx = 0; void setEdgeSlope (int slot, bool hiEdge, double idx); void applyRangeDrag (const juce::MouseEvent& e); void takeSnap(); void pushChain (int sl, double edge, bool touching, bool downward); float gainToYRaw (double g) const; double snapLo[titmb::kMaxUserBands] = {}, snapHi[titmb::kMaxUserBands] = {}; bool snapOn[titmb::kMaxUserBands] = {}; double bandMag (int s, double f) const;
+    enum Drag { NoDrag, MoveBand, EdgeLo, EdgeHi, SlopeH, RangeDrag } drag = NoDrag; int dragSlot = -1; double dragLo0 = 0, dragHi0 = 0; float dragRange0 = 0; int dragType0 = 0; bool multi[titmb::kMaxUserBands] = {}; bool rubber = false, rubberMoved = false; float rubberX0 = 0.f, rubberX1 = 0.f; void clearMulti() { for (auto& m : multi) m = false; } bool anyMulti() const { for (bool m : multi) if (m) return true; return false; } int dragStartY = 0; bool dragUndone = false; bool dragSlope = false; double slope0 = 24.0; bool slopeTipOn = false; juce::String tipText; float tipX = 0.f; int hoverSlot = -1; bool hoverHi = false; int slopeTipSlot = -1; bool slopeTipHi = false; double slopeTipIdx = 0; void setEdgeSlope (int slot, bool hiEdge, double idx); void applyRangeDrag (const juce::MouseEvent& e); void takeSnap(); void pushChain (int sl, double edge, bool touching, bool downward); float gainToYRaw (double g) const; double snapLo[titmb::kMaxUserBands] = {}, snapHi[titmb::kMaxUserBands] = {}; bool snapOn[titmb::kMaxUserBands] = {}; double bandMag (int s, double f) const;
     // colores
     juce::Colour slotCol[titmb::kMaxUserBands]; int colMode = 0;
     struct Range { double lo = 0, hi = 0; juce::Colour c; bool valid = false; } ranges[6];

@@ -213,6 +213,7 @@ void TitMbEditor::createBandAt (double f)
     proc.setParam (bandId (s, "lo"), (float) l); proc.setParam (bandId (s, "hi"), (float) h); proc.setParam (bandId (s, "on"), 1.f);
     selectBand (s);
 }
+void TitMbEditor::deleteMulti() { proc.pushUndo(); for (int o = 0; o < kMaxUserBands; ++o) if (multi[o]) resetSlot (proc, o); clearMulti(); selectBand (-1); }
 void TitMbEditor::deleteBand (int s) { proc.pushUndo(); resetSlot (proc, s); if (selected == s) selectBand (-1); }
 void TitMbEditor::selectBand (int s)
 {
@@ -346,7 +347,7 @@ void TitMbEditor::showSettings()
 // ---- raton
 void TitMbEditor::mouseDown (const juce::MouseEvent& e)
 {
-    grabKeyboardFocus(); drag = NoDrag; dragUndone = false;
+    grabKeyboardFocus(); drag = NoDrag; dragUndone = false; rubber = false;
     const auto pt = e.position; if (! dispArea().contains (pt)) return;
     if (e.mods.isPopupMenu()) { const int s = slotAt (pt.x); if (s >= 0) { selectBand (s); showBandMenu (s); } return; }
     auto d = dispArea();
@@ -361,7 +362,7 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
     {
         const float cx = freqToX (std::sqrt (lo (s) * hi (s)));
         if (std::hypot (pt.x - cx, pt.y - zeroY()) < 10.f)
-        { selectBand (s); takeSnap(); drag = MoveBand; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragRange0 = proc.getParam (bandId (s, "range")); dragStartY = (int) pt.y; return; }
+        { selectBand (s); takeSnap(); drag = MoveBand; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragRange0 = proc.getParam (bandId (s, "range")); dragType0 = (int) proc.getParam (bandId (s, "type")); dragStartY = (int) pt.y; return; }
     }
     for (int s : activeSlots())   // bordes (crossovers) y su pendiente
     {
@@ -384,12 +385,14 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
             const double G = std::pow (10.0, rg / 20.0), mg = bandMag (sb, xToFreq (pt.x));
             const float cy = gainToY (20.0 * std::log10 (std::max (1e-4, 1.0 + (G - 1.0) * mg)));
             if (std::abs (pt.y - cy) < 9.f && std::abs (pt.y - zeroY()) > 6.f)
-            { selectBand (sb); drag = RangeDrag; dragSlot = sb; dragRange0 = proc.getParam (bandId (sb, "range")); dragStartY = (int) pt.y; dragUndone = false; return; }
+            { selectBand (sb); drag = RangeDrag; dragSlot = sb; dragRange0 = proc.getParam (bandId (sb, "range")); dragType0 = (int) proc.getParam (bandId (sb, "type")); dragStartY = (int) pt.y; dragUndone = false; return; }
         }
     }
     const int s = slotAt (pt.x);
-    if (s >= 0) { selectBand (s); return; }
-    if (selected >= 0) selectBand (-1); else createBandAt (xToFreq (pt.x));
+    if (s >= 0) { clearMulti(); selectBand (s); return; }
+    clearMulti();
+    if (selected >= 0) { selectBand (-1); return; }
+    rubber = true; rubberMoved = false; rubberX0 = rubberX1 = pt.x;   // hueco: clic crea banda; arrastrar dibuja un recuadro y selecciona varias
 }
 
 double TitMbEditor::bandMag (int s, double f) const
@@ -436,15 +439,24 @@ void TitMbEditor::setEdgeSlope (int slot, bool hiEdge, double idx)
 
 void TitMbEditor::applyRangeDrag (const juce::MouseEvent& e)
 {   // el rango sigue al raton sobre la escala de dB (hacia abajo = mas reduccion en los tipos "down")
-            const int ty = (int) proc.getParam (bandId (dragSlot, "type")); const double sgn = (ty == 0 || ty == 2) ? -1.0 : 1.0;
+            const double sgn0 = (dragType0 == 0 || dragType0 == 2) ? -1.0 : 1.0;
             const double dB = (dragStartY - e.position.y) / (0.28 * dispArea().getHeight()) * gScale;
-            const float r = juce::jlimit (0.f, 60.f, (float) (dragRange0 + sgn * dB)); proc.setParam (bandId (dragSlot, "range"), r);
+            const double sg = juce::jlimit (-60.0, 60.0, sgn0 * dragRange0 + dB);   // rango con signo: negativo = reduce, positivo = expande/sube (al cruzar el cero cambia el tipo)
+            const bool neg = sg < 0.0, wasNeg = sgn0 < 0.0; const int nt = (neg == wasNeg) ? dragType0 : (dragType0 ^ 3);
+            if ((int) proc.getParam (bandId (dragSlot, "type")) != nt) proc.setParam (bandId (dragSlot, "type"), (float) nt);
+            const float r = (float) std::abs (sg); proc.setParam (bandId (dragSlot, "range"), r);
             if (TitMbProcessor::settingInt ("autoscale", 0) == 1) { static const double sc[6] = { 3, 6, 12, 18, 24, 36 }; for (double v : sc) if (v >= r) { if (v > gScale) gScale = v; break; } }
-            tipText = "Band " + juce::String (dragSlot + 1) + " Range " + juce::String ((float) (sgn * r), 2) + " dB"; tipX = freqToX (std::sqrt (lo (dragSlot) * hi (dragSlot)));
+            tipText = "Band " + juce::String (dragSlot + 1) + " Range " + (sg > 0 ? "+" : "") + juce::String ((float) sg, 2) + " dB"; tipX = freqToX (std::sqrt (lo (dragSlot) * hi (dragSlot)));
 }
 
 void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
 {
+    if (rubber)
+    {
+        rubberX1 = e.position.x; if (std::abs (rubberX1 - rubberX0) > 5.f) rubberMoved = true;
+        if (rubberMoved) { const float a = std::min (rubberX0, rubberX1), b = std::max (rubberX0, rubberX1); clearMulti(); for (int o : activeSlots()) if (freqToX (hi (o)) >= a && freqToX (lo (o)) <= b) multi[o] = true; repaint(); }
+        return;
+    }
     if (drag == NoDrag || dragSlot < 0) return;
     if (! dragUndone) { proc.pushUndo(); dragUndone = true; }
     if (drag == RangeDrag) { applyRangeDrag (e); layoutPanel(); repaint(); return; }
@@ -490,7 +502,7 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
         layoutPanel();
     }
 }
-void TitMbEditor::mouseUp (const juce::MouseEvent&) { tipText = {}; drag = NoDrag; dragSlope = false; slopeTipOn = false; hoverSlot = -1; repaint(); }
+void TitMbEditor::mouseUp (const juce::MouseEvent&) { if (rubber) { rubber = false; if (! rubberMoved) createBandAt (xToFreq (rubberX0)); repaint(); return; } tipText = {}; drag = NoDrag; dragSlope = false; slopeTipOn = false; hoverSlot = -1; repaint(); }
 void TitMbEditor::mouseMove (const juce::MouseEvent& e)
 {
     auto cur = juce::MouseCursor::NormalCursor; const auto pt = e.position;
@@ -506,7 +518,9 @@ void TitMbEditor::mouseMove (const juce::MouseEvent& e)
 }
 bool TitMbEditor::keyPressed (const juce::KeyPress& k)
 {
+    if ((k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) && anyMulti()) { deleteMulti(); return true; }
     if ((k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) && selected >= 0) { deleteBand (selected); return true; }
+    if (k == juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0)) { clearMulti(); for (int o : activeSlots()) multi[o] = true; selected = -1; repaint(); return true; }
     if (k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)) { proc.undo(); return true; }
     if (k == juce::KeyPress ('y', juce::ModifierKeys::commandModifier, 0)) { proc.redo(); return true; }
     return false;
@@ -525,6 +539,7 @@ void TitMbEditor::timerCallback()
     if (analyzerMode == 2 || analyzerMode == 3) specPost.compute (0.6f);
     for (int s = 0; s < kMaxUserBands; ++s) grSmooth[s] += 0.35f * (proc.grDb[s].load() - grSmooth[s]);
     if (selected >= 0 && ! on (selected)) selectBand (-1);
+    for (int o = 0; o < kMaxUserBands; ++o) if (multi[o] && ! on (o)) multi[o] = false;
     const float target = selected >= 0 ? 1.f : 0.f; const float old = panelAnim; panelAnim += (target - panelAnim) * 0.35f; if (std::abs (target - panelAnim) < 0.01f) panelAnim = target;
     if (panelAnim != old) layoutPanel();
     panel.setVisible (panelAnim > 0.01f); if (panel.isVisible() && selected >= 0) panel.refresh();
@@ -608,7 +623,7 @@ void TitMbEditor::paint (juce::Graphics& g)
     const float zy = zeroY();
     for (int s : activeSlots())
     {
-        const auto col = bandColour (s); const bool sel = (s == selected);
+        const auto col = bandColour (s); const bool sel = (s == selected) || multi[s];
         const bool dim = proc.getParam (bandId (s, "mute")) > 0.5f || proc.getParam (bandId (s, "byp")) > 0.5f;
         const float x0 = freqToX (lo (s)), x1 = freqToX (hi (s)); if (x1 <= x0) continue; const float a = dim ? 0.5f : 1.f;
         g.setGradientFill (juce::ColourGradient (col.withAlpha ((sel ? 0.32f : 0.22f) * a), 0.f, d.getY(), col.withAlpha (0.05f * a), 0.f, d.getBottom(), false)); g.fillRect (x0, d.getY(), x1 - x0, d.getHeight());
@@ -633,6 +648,7 @@ void TitMbEditor::paint (juce::Graphics& g)
             curve (grSmooth[s], 0.38f, 0.95f, 1.6f);
         }
     }
+    if (rubber && rubberMoved) { const float a = std::min (rubberX0, rubberX1), b = std::max (rubberX0, rubberX1); g.setColour (juce::Colours::white.withAlpha (0.10f)); g.fillRect (a, d.getY(), b - a, d.getHeight()); g.setColour (juce::Colours::white.withAlpha (0.45f)); g.drawRect (a, d.getY(), b - a, d.getHeight(), 1.f); }
     g.setColour (kOrange); g.drawHorizontalLine ((int) zy, d.getX(), d.getRight());
     {   // curva amarilla: respuesta total (suma de las campanas de cada banda)
         juce::Path tot; const int N = 160; bool any = false;
