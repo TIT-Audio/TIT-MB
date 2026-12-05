@@ -62,7 +62,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "freeq"), n + "Free SC Q", 0.1f, 10.f, 1.f, 0.5f);
         F (bandId (s, "look"), n + "Lookahead", 0.f, 20.f, 1.f, 1.f, 0.1f);
     }
-    C ("phase", "Phase mode", { "Minimum", "Linear" }, 0);
+    C ("os", "Oversampling", { "Off", "2x", "4x", "8x" }, 0);
+    C ("phase", "Phase mode", { "Dynamic", "Linear", "Minimum" }, 0);
     C ("slope", "Crossover slope", { "24 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct" }, 0);
     F ("drywet", "Dry/Wet", 0.f, 100.f, 100.f, 1.f, 1.f);
     B ("autogain", "Autogain", settingInt ("autogain", 0) != 0);
@@ -87,7 +88,13 @@ TitMbProcessor::TitMbProcessor()
 void TitMbProcessor::prepareToPlay (double sr, int bs)
 {
     sampleRate = sr; engine.prepare (sr); lastLatency = -1; scTmp.setSize (2, juce::jmax (bs, 512)); curBlock = juce::jmax (bs, 512);
-    linBuf.setSize (titmb::kMaxBands * 2, curBlock); linNSeg = -1;
+    linBuf.setSize (titmb::kMaxBands * 2, curBlock); linNSeg = -1; lastOs = -1; osExtBuf.setSize (2, curBlock);
+    for (int i = 0; i < 3; ++i)
+    {
+        osMain[i] = std::make_unique<juce::dsp::Oversampling<float>> (2, (size_t) (i + 1), juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+        osExt[i] = std::make_unique<juce::dsp::Oversampling<float>> (2, (size_t) (i + 1), juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+        osMain[i]->initProcessing ((size_t) curBlock); osExt[i]->initProcessing ((size_t) curBlock);
+    }
     juce::dsp::ProcessSpec spec { sr, (juce::uint32) curBlock, 1 };
     for (auto& row : linConv) for (auto& cv : row) { cv = std::make_unique<juce::dsp::Convolution>(); cv->prepare (spec); }
 }
@@ -174,7 +181,11 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     if (ns > 0)
     {
-        const bool lin = rp ("phase")->load() > 0.5f && n <= curBlock;
+        const int osIdx = juce::jlimit (0, 3, (int) rp ("os")->load()), fct = 1 << osIdx;
+        const bool useOs = osIdx > 0 && n <= curBlock;
+        if (useOs != (lastOs > 0) || (useOs && osIdx != lastOs) || (!useOs && lastOs != 0)) { lastOs = useOs ? osIdx : 0; engine.prepare (sampleRate * (useOs ? fct : 1)); lastLatency = -1; linNSeg = -1; }
+        const int phIdx = (int) rp ("phase")->load(); p.phaseMode = phIdx == 0 ? 2 : 0;
+        const bool lin = phIdx == 1 && !useOs && n <= curBlock;
         const float* const* lb = nullptr;
         if (lin)
         {
@@ -188,9 +199,28 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 }
             lb = linPtr;
         }
-        const int lat = engine.latencySamples (p);
+        int lat = 0;
+        if (useOs)
+        {
+            float* io[2] = { L, R }; juce::dsp::AudioBlock<float> blk (io, 2, (size_t) n);
+            auto up = osMain[osIdx - 1]->processSamplesUp (blk);
+            const float* eU[2] = { nullptr, nullptr };
+            if (eL != nullptr)
+            {
+                for (int i = 0; i < n; ++i) { osExtBuf.setSample (0, i, eL[i]); osExtBuf.setSample (1, i, eR[i]); }
+                float* eio[2] = { osExtBuf.getWritePointer (0), osExtBuf.getWritePointer (1) }; juce::dsp::AudioBlock<float> eb (eio, 2, (size_t) n);
+                auto eup = osExt[osIdx - 1]->processSamplesUp (eb); eU[0] = eup.getChannelPointer (0); eU[1] = eup.getChannelPointer (1);
+            }
+            lat = (engine.latencySamples (p) + fct - 1) / fct + (int) std::lround (osMain[osIdx - 1]->getLatencyInSamples());
+            engine.process (up.getChannelPointer (0), up.getChannelPointer (1), eU[0], eU[1], (int) up.getNumSamples(), p, nullptr);
+            osMain[osIdx - 1]->processSamplesDown (blk);
+        }
+        else
+        {
+            lat = engine.latencySamples (p);
+            engine.process (L, R, eL, eR, n, p, lb);
+        }
         if (lat != lastLatency) { lastLatency = lat; setLatencySamples (lat); }
-        engine.process (L, R, eL, eR, n, p, lb);
         for (int s = 0; s < kMaxUserBands; ++s) grDb[s] = 0.f;
         for (int k = 0; k < ns; ++k) if (segToSlot[k] >= 0) grDb[segToSlot[k]] = (float) engine.lastGainDb (k);
     }

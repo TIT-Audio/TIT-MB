@@ -133,7 +133,7 @@ struct Params {
     int nBands = 1; double xover[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; int slope = 1;
     BandParams band[kMaxBands];
     double dryWet = 100; bool autogain = false; double outGainDb = 0;
-    int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR)
+    int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR), 2 dinamica (sin latencia: entrada + suma de (ganancia-1)*banda)
     int linDelay = 0;        // retardo (muestras) de las bandas lineales
 };
 
@@ -225,9 +225,11 @@ public:
                 }
                 else if (bp.active) { const double g = db2lin (bp.dyn.gainDb); out[0] *= g; out[1] *= g; }
                 if (!bp.active || bp.mute || (anySolo && !bp.solo)) { out[0] = out[1] = 0; }
-                sumL += out[0]; sumR += out[1];
+                if (p.phaseMode == 2) { sumL += out[0] - au[0]; sumR += out[1] - au[1]; }   // fase dinamica: solo el cambio de cada banda
+                else { sumL += out[0]; sumR += out[1]; }
             }
             dryDl[0].push (xl); dryDl[1].push (xr);
+            if (p.phaseMode == 2) { sumL += dryDl[0].tap (Ltot); sumR += dryDl[1].tap (Ltot); }
             const double dl = dryDl[0].tap (Ltot), dr = dryDl[1].tap (Ltot);
             double ol = sumL * wet + dl * (1 - wet), orr = sumR * wet + dr * (1 - wet);
             if (p.autogain) { agIn = agC * agIn + (1 - agC) * (dl * dl + dr * dr); agOut = agC * agOut + (1 - agC) * (ol * ol + orr * orr);

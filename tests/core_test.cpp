@@ -49,4 +49,11 @@ int main(){ const double fs=48000;
     // magnitud de la banda central a 1 kHz (plana) y a 300 Hz (-6 dB)
     auto mag=[&](int b,double f){ std::complex<double> a=0; for(int n=0;n<N;++n) a+=(double)irs[b][n]*std::exp(std::complex<double>(0,-2*kPi*f*n/fs)); return 20*std::log10(std::abs(a)); };
     chk("fase lineal: banda central a 1 kHz (dB)",mag(1,1000),0.0,0.1); chk("fase lineal: banda central en el crossover 300 Hz (dB)",mag(1,300),-6.02,0.3); { double m=mag(0,3000); chk("fase lineal: banda baja a 3 kHz (< -30 dB => 1 si cumple)",m<-30.0?1.0:0.0,1.0,1e-9); } }
+  // 6) fase dinamica: con ganancia 1 (bandas sin accion) la salida es exactamente la entrada; con compresion el nivel baja
+  { Engine e; e.prepare(fs); Params q; q.nBands=3; q.xover[0]=300; q.xover[1]=3000; q.slope=1; q.phaseMode=2;
+    for(int k=0;k<3;++k){ q.band[k].active=true; q.band[k].bypass=false; q.band[k].dyn.thr=20; q.band[k].dyn.knee=0; q.band[k].lookaheadMs=0; }   // umbral 0 dB: nunca actua
+    std::vector<float> L(48000),R(48000),L0; for(int i=0;i<48000;++i){ L[i]=R[i]=0.5f*std::sin(2*kPi*1000*i/fs)+0.3f*std::sin(2*kPi*120*i/fs); } L0=L;
+    e.process(L.data(),R.data(),nullptr,nullptr,48000,q);
+    double w=0; for(int i=24000;i<48000;++i) w=std::max(w,(double)std::fabs(L[i]-L0[i])); chk("fase dinamica sin accion: error max vs entrada",w,0.0,1e-4);
+    chk("fase dinamica: latencia (muestras)",e.latencySamples(q),0.0,0.5); }
   printf(fails?"HAY FALLOS\\n":"todo OK\\n"); return fails?1:0; }
