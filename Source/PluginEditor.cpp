@@ -115,8 +115,8 @@ void ControlPanel::resized()
 TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p), panel (p, *this)
 {
     setLookAndFeel (&look); setWantsKeyboardFocus (true);
-    setResizable (true, true); setResizeLimits (820, 540, 2600, 1500);
-    setSize (juce::jlimit (820, 2600, proc.editorWidth), juce::jlimit (540, 1500, proc.editorHeight));
+    setResizable (true, true); setResizeLimits (900, 540, 2600, 1500);
+    setSize (juce::jlimit (900, 2600, proc.editorWidth), juce::jlimit (540, 1500, proc.editorHeight));
     fftMode = TitMbProcessor::settingInt ("analyzer", 1) == 1; analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
     reloadColours(); loadBackground();
 
