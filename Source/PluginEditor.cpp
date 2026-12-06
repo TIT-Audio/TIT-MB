@@ -715,9 +715,9 @@ void TitMbEditor::paint (juce::Graphics& g)
     { const juce::String t = f >= 1000 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f); const int cx = (int) freqToX (f);
       g.setColour (juce::Colour (0xb0000000)); g.fillRoundedRectangle ((float) cx - 16.f, d.getBottom() - 19.f, 32.f, 16.f, 4.f);
       g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (t, cx - 20, (int) d.getBottom() - 19, 40, 16, juce::Justification::centred); }
-    for (int i = -4; i <= 4; ++i)
-    { const double v = i * gScale / 4.0; const float y = gainToY (v); g.setColour (juce::Colour (0x18ffffff)); g.drawHorizontalLine ((int) y, d.getX(), d.getRight());
-      dbText (g, (v > 0 ? "+" : "") + juce::String (v, gScale < 6 ? 1 : 0), (int) d.getRight() - 90, (int) y - 7, 32, 14); }
+    for (int i = -3; i <= 3; ++i)   // 3 pasos por lado: con +/-3 dB las lineas caen en 1, 2 y 3 dB exactos (y en cualquier otra escala tambien salen enteros)
+    { const double v = i * gScale / 3.0; const float y = gainToY (v); g.setColour (juce::Colour (0x18ffffff)); g.drawHorizontalLine ((int) y, d.getX(), d.getRight());
+      dbText (g, (v > 0 ? "+" : "") + juce::String ((int) std::lround (v)), (int) d.getRight() - 90, (int) y - 7, 32, 14); }
     for (int db = 0; db >= -100; db -= 10) dbText (g, juce::String (db), (int) d.getRight() - 38, (int) dbToY (db) - 7, 34, 14);
 
     drawAnalyzer (g, d);
