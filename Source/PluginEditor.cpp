@@ -686,8 +686,8 @@ void TitMbEditor::paint (juce::Graphics& g)
     if (bg.isValid()) { const float s = juce::jmax ((float) W / (float) bg.getWidth(), (float) H / (float) bg.getHeight()); const int w = (int) (bg.getWidth() * s), h = (int) (bg.getHeight() * s);
         g.drawImage (bg, (W - w) / 2, (H - h) / 2, w, h, 0, 0, bg.getWidth(), bg.getHeight()); }
     else g.fillAll (juce::Colour (0xff101014));
-    g.setColour (juce::Colour (0x66000000)); g.fillAll();
-    const auto d = dispArea(); g.setColour (juce::Colour (0x44000000)); g.fillRect (d);
+    g.setColour (juce::Colour (0x1c000000)); g.fillAll();
+    const auto d = dispArea(); g.setColour (juce::Colour (0x38000000)); g.fillRect (d);
 
     // rejilla
     g.setFont (juce::FontOptions (11.f));
