@@ -59,6 +59,10 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void applyDrag (const juce::MouseEvent* ep, float x, double forceF);
+    void askNumber (juce::Rectangle<int> r, const juce::String& init, std::function<void (double)> done);
+    std::unique_ptr<juce::TextEditor> numBox;
     bool keyPressed (const juce::KeyPress&) override;
     juce::Colour bandColour (int slot) const;
     void reloadColours();

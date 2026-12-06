@@ -121,7 +121,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     auto btn = [this] (juce::TextButton& b, const juce::String& t, std::function<void()> cb) {
         b.setButtonText (t); b.onClick = std::move (cb); b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xaa1c1c22)); b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffe0e0e8));
         b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff2fb0)); b.setColour (juce::TextButton::textColourOnId, juce::Colours::black); addAndMakeVisible (b); };
-    btn (bPreset, "Sin preset", [this] { showPresetMenu(); });
+    btn (bPreset, "Preset", [this] { showPresetMenu(); });
     btn (bAB, "A", [this] { proc.toggleAB(); });
     btn (bCopy, "Copy", [this] { showCopyMenu(); });
     btn (bUndo, "<", [this] { proc.undo(); });
@@ -505,7 +505,12 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
         tipText = "Band " + juce::String (dragSlot + 1) + " Side Chain " + (drag == FreeMove ? "Frequency " + juce::String (fc, 1) : (lowEnd ? "Low Frequency " + juce::String (fc / h, 1) : "High Frequency " + juce::String (fc * h, 1))) + " Hz";
         tipX = freqToX (lowEnd ? fc / h : fc * h); layoutPanel(); repaint(); return;
     }
-    const auto d = dispArea(); const float x = e.position.x;
+    applyDrag (&e, e.position.x, -1.0);
+}
+
+void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
+{   // ep = nullptr cuando la frecuencia viene de teclado (forceF)
+    const auto d = dispArea();
     const auto key = [&] (const char* n) { return bandId (dragSlot, n); };
     auto setLoHi = [&] (int sl, double nlo, double nhi) { proc.setParam (bandId (sl, "lo"), (float) nlo); proc.setParam (bandId (sl, "hi"), (float) nhi); };
     // vecinos inmediatos (por la posicion al empezar el arrastre): el de abajo y el de arriba
@@ -520,6 +525,7 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
     const double minE = 20.0 * std::pow (1.12, nDown), maxE = 20000.0 / std::pow (1.12, nUp);
     if (drag == MoveBand)
     {   // mover la banda entera: empuja a todas las vecinas pegadas y se acorta contra 20 Hz / 20 kHz
+        if (! ep) return; const juce::MouseEvent& e = *ep;
         const double oct = (e.position.x - e.getMouseDownPosition().x) / (double) d.getWidth() * std::log2 (1000.0);
         const double f = std::pow (2.0, oct);
         double nlo = std::max (dragLo0 * f, minE), nhi = std::min (dragHi0 * f, maxE);
@@ -531,7 +537,7 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
     }
     else if (drag == EdgeLo)
     {
-        double f = xToFreq (x); if (std::abs (freqToX (20.0) - x) < 6.f) f = 20.0;
+        double f = forceF > 0 ? forceF : xToFreq (x); if (forceF <= 0 && std::abs (freqToX (20.0) - x) < 6.f) f = 20.0;
         f = std::max (minE, std::min (dragHi0 / 1.12, f)); proc.setParam (key ("lo"), (float) f);
         pushChain (below, f, tchBelow, true);
         tipText = "Band " + juce::String (dragSlot + 1) + " Low Crossover " + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
@@ -539,14 +545,47 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
     }
     else if (drag == EdgeHi)
     {
-        double f = xToFreq (x); if (std::abs (freqToX (20000.0) - x) < 6.f) f = 20000.0;
+        double f = forceF > 0 ? forceF : xToFreq (x); if (forceF <= 0 && std::abs (freqToX (20000.0) - x) < 6.f) f = 20000.0;
         f = std::min (maxE, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f);
         pushChain (above, f, tchAbove, false);
         tipText = "Band " + juce::String (dragSlot + 1) + " High Crossover " + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
         layoutPanel();
     }
 }
-void TitMbEditor::mouseUp (const juce::MouseEvent&) { if (rubber) { rubber = false; if (! rubberMoved) createBandAt (xToFreq (rubberX0)); repaint(); return; } tipText = {}; drag = NoDrag; dragSlope = false; slopeTipOn = false; hoverSlot = -1; repaint(); }
+void TitMbEditor::askNumber (juce::Rectangle<int> r, const juce::String& init, std::function<void (double)> done)
+{
+    numBox = std::make_unique<juce::TextEditor>(); auto* t = numBox.get(); addAndMakeVisible (t); t->setBounds (r);
+    t->setMultiLine (false); t->setJustification (juce::Justification::centred); t->setFont (juce::FontOptions (13.f, juce::Font::bold));
+    t->setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff101014)); t->setColour (juce::TextEditor::textColourId, juce::Colours::white); t->setColour (juce::TextEditor::outlineColourId, kOrange); t->setColour (juce::TextEditor::focusedOutlineColourId, kOrange);
+    t->setInputRestrictions (12, "0123456789.,-"); t->setText (init, false); t->selectAll();
+    auto fin = [this, done] (bool ok) { if (! numBox) return; const auto txt = numBox->getText().replaceCharacter (',', '.'); juce::MessageManager::callAsync ([this, txt, ok, done] { numBox.reset(); if (ok && txt.containsAnyOf ("0123456789")) done (txt.getDoubleValue()); repaint(); }); };
+    t->onReturnKey = [fin] { fin (true); }; t->onEscapeKey = [fin] { fin (false); }; t->onFocusLost = [fin] { fin (true); };
+    t->grabKeyboardFocus();
+}
+
+void TitMbEditor::mouseDoubleClick (const juce::MouseEvent& e)
+{   // doble clic en un crossover: escribir los Hz
+    const auto pt = e.position;
+    for (int s : activeSlots()) for (int k = 0; k < 2; ++k)
+    {
+        const double ed = k == 0 ? lo (s) : hi (s);
+        if (std::abs (pt.x - freqToX (ed)) < 6.f && std::abs (pt.y - zeroY()) >= 12.f)
+        {
+            drag = NoDrag; const int sl = s; const bool hiE = k == 1;
+            askNumber ({ (int) freqToX (ed) - 40, (int) pt.y - 11, 80, 22 }, juce::String (ed, 2), [this, sl, hiE] (double f)
+            {   proc.pushUndo(); takeSnap(); dragSlot = sl; dragLo0 = lo (sl); dragHi0 = hi (sl); drag = hiE ? EdgeHi : EdgeLo; dragSlope = false;
+                applyDrag (nullptr, 0.f, juce::jlimit (20.0, 20000.0, f)); drag = NoDrag; dragSlot = -1; layoutPanel(); repaint(); });
+            return;
+        }
+    }
+}
+
+void TitMbEditor::mouseUp (const juce::MouseEvent& e) { if (dragSlope && (drag == EdgeLo || drag == EdgeHi) && e.getDistanceFromDragStart() < 3)
+    {   // clic (sin arrastrar) en el icono de pendiente: escribir los dB/oct
+        const int sl = dragSlot; const bool hiE = drag == EdgeHi; const double ed = hiE ? hi (sl) : lo (sl); drag = NoDrag; dragSlope = false; slopeTipOn = false; tipText = {};
+        askNumber ({ (int) freqToX (ed) - 40, (int) zeroY() - 40, 80, 22 }, juce::String ((double) proc.getParam (bandId (sl, hiE ? "shi" : "slo")), 1), [this, sl, hiE] (double v) { proc.pushUndo(); setEdgeSlope (sl, hiE, v); repaint(); });
+        repaint(); return; }
+  if (rubber) { rubber = false; if (! rubberMoved) createBandAt (xToFreq (rubberX0)); repaint(); return; } tipText = {}; drag = NoDrag; dragSlope = false; slopeTipOn = false; hoverSlot = -1; repaint(); }
 void TitMbEditor::mouseMove (const juce::MouseEvent& e)
 {
     auto cur = juce::MouseCursor::NormalCursor; const auto pt = e.position;
@@ -588,7 +627,7 @@ void TitMbEditor::timerCallback()
     if (panelAnim != old) layoutPanel();
     panel.setVisible (panelAnim > 0.01f); if (panel.isVisible() && selected >= 0) panel.refresh();
     bAB.setButtonText (proc.currentAB() == 0 ? "A" : "B"); bUndo.setEnabled (proc.canUndo()); bRedo.setEnabled (proc.canRedo());
-    bPreset.setButtonText (presetName.isNotEmpty() ? presetName : "Sin preset");
+    bPreset.setButtonText (presetName.isNotEmpty() ? presetName : "Preset"); { juce::Font f (juce::FontOptions (13.f)); bPreset.setSize (juce::jlimit (50, 150, juce::GlyphArrangement::getStringWidthInt (f, bPreset.getButtonText()) + 18), 26); }
     static const char* an[4] = { "Off", "Pre", "Post", "Pre+Post" }; bAnalyzer.setButtonText (juce::String ("Analizador: ") + an[analyzerMode]);
     { static const char* os[4] = { "Sobremuestreo: no", "Sobremuestreo x2", "Sobremuestreo x4", "Sobremuestreo x8" }; bOs.setButtonText (os[juce::jlimit (0, 3, (int) proc.getParam ("os"))]); }
     { static const char* ph[3] = { "Fase: dinamica", "Fase: lineal", "Fase: minima" }; bPhase.setButtonText (ph[juce::jlimit (0, 2, (int) proc.getParam ("phase"))]); }
@@ -604,7 +643,7 @@ void TitMbEditor::resized()
 {
     const int w = getWidth(), h = getHeight();
     bAB.setBounds (10, 8, 36, 26); bCopy.setBounds (50, 8, 58, 26); bUndo.setBounds (114, 8, 30, 26); bRedo.setBounds (148, 8, 30, 26);
-    bPreset.setBounds (w / 2 - 130, 8, 260, 26); bSettings.setBounds (w - 90, 8, 80, 26);
+    { juce::Font f (juce::FontOptions (13.f)); const int pw = juce::jlimit (50, 150, juce::GlyphArrangement::getStringWidthInt (f, bPreset.getButtonText()) + 18); bPreset.setBounds (182, 8, pw, 26); } bSettings.setBounds (w - 90, 8, 80, 26);
     const int fy1 = h - 62, fy2 = h - 32;   // dos filas: botones arriba, Dry/Wet y Salida abajo (nada se solapa)
     int x = 10; auto put = [&] (juce::Component& b, int wd) { b.setBounds (x, fy1, wd, 26); x += wd + 6; };
     put (bAnalyzer, 160); put (bLook, 100); put (bSlope, 170); put (bAuto, 90); put (bPhase, 150); put (bOs, 170);
