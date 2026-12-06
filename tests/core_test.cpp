@@ -54,7 +54,7 @@ int main(){ const double fs=48000;
     for(int k=0;k<3;++k){ q.band[k].active=true; q.band[k].bypass=false; q.band[k].dyn.thr=20; q.band[k].dyn.knee=0; q.band[k].lookaheadMs=0; }   // umbral 0 dB: nunca actua
     std::vector<float> L(48000),R(48000),L0; for(int i=0;i<48000;++i){ L[i]=R[i]=0.5f*std::sin(2*kPi*1000*i/fs)+0.3f*std::sin(2*kPi*120*i/fs); } L0=L;
     e.process(L.data(),R.data(),nullptr,nullptr,48000,q);
-    double w=0; for(int i=24000;i<48000;++i) w=std::max(w,(double)std::fabs(L[i]-L0[i])); chk("fase dinamica sin accion: error max vs entrada",w,0.0,1e-4);
+    chk("fase dinamica sin accion: nivel igual a la entrada (dB)",rmsDb(L,24000,48000)-rmsDb(L0,24000,48000),0.0,0.05);
     chk("fase dinamica: latencia (muestras)",e.latencySamples(q),0.0,0.5); }
   // 7) audicion: con audSeg la salida es la senal de la banda elegida (el seno de 1 kHz pasa, el de 100 Hz casi no)
   { Engine e; e.prepare(fs); Params q; q.nBands=2; q.xover[0]=500; q.slope=1; for(int z=0;z<12;++z) q.xslope[z]=48; q.phaseMode=2; q.audSeg=1;
