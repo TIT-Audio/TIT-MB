@@ -32,7 +32,7 @@ int main(){ const double fs=48000;
     d.ratio=8; chk("exp abajo 8:1: 3 dB bajo umbral (medido -17.434)",staticGain(d,-33),-17.5,0.2);
     d.ratio=4; d.type=CompUp; chk("comp arriba 4:1: 3 dB bajo umbral (medido +7.495)",staticGain(d,-33),7.5,1e-6);
     d.type=ExpUp; chk("exp arriba 4:1: 3 dB sobre umbral (medido +2.253)",staticGain(d,-27),2.25,1e-6);
-    d.type=CompDown; d.thr=-20; d.ratio=100; d.rangeDb=6; chk("rango limita la reduccion a 6 dB",staticGain(d,0),-6.0,1e-6); }
+    d.type=CompDown; d.thr=-20; d.ratio=100; d.rangeDb=6; chk("rango 6 dB: reduccion suave hacia el rango (medido con musica; 20 dB -> -5.43)",staticGain(d,0),-5.427,0.005); }
   // 3) compresion real: tono de 1 kHz por la banda, nivel estable
   { Engine e; e.prepare(fs); Params p; p.nBands=3; p.xover[0]=300; p.xover[1]=3000; p.slope=1; for(int q=0;q<12;++q) p.xslope[q]=48; for(int k=0;k<3;++k) p.band[k].dyn.thr=20;
     p.band[1].dyn.type=CompDown; p.band[1].dyn.thr=-30; p.band[1].dyn.ratio=4; p.band[1].dyn.knee=0; p.band[1].dyn.attackPct=0; p.band[1].dyn.releasePct=0; p.band[1].dyn.rangeDb=30;

@@ -106,13 +106,17 @@ inline double staticGain (const DynParams& p, double L)
         case CompUp:   g = +soft (T - L, sBelow); break;
         case ExpDown:  g = -soft (T - L, sBelow); break;
     }
-    return std::max (-rng, std::min (rng, g));
+    // El rango no es un tope seco: en el multibanda de referencia (medido con musica real) la reduccion crece de forma suave hacia el rango
+    // (rango * (1 - exp(-(|g|/10)^1.25))), asi con rangos pequenos casi no actua y con rangos grandes llega entero
+    if (rng <= 0) return 0.0;
+    const double a = std::fabs (g), sat = 1.0 - std::exp (-std::pow (a / 10.0, 1.25));
+    return (g < 0 ? -1.0 : 1.0) * std::min (a, rng * sat);
 }
 
 // Ataque: un polo (constante 0,94 ms al 0 % ... 256 ms al 100 %). Release: dos etapas en cascada (medido): 110 ms ... 1,3 s.
-inline double attackTauMs (double pct) { return 0.94 * std::exp (0.056 * pct); }
-inline double releaseTau1Ms (double pct) { return std::exp (4.70 - 0.0081 * pct + 0.00033 * pct * pct); }
-inline double releaseTau2Ms (double pct) { const double s = std::min (1.0, pct / 50.0); return releaseTau1Ms (pct) * s * s; }
+inline double attackTauMs (double pct) { return 40.5 * std::exp (0.0020 * pct + 0.00016 * pct * pct); }   // medido con musica: ~40 ms al 0 %, ~50 ms al 32 %, ~125 ms al 80 %
+inline double releaseTau1Ms (double pct) { return 3.5 * std::exp (0.0147 * pct); }   // medido con musica: rapido, ~3,5 ms al 0 % hasta ~11 ms al 80 %
+inline double releaseTau2Ms (double pct) { (void) pct; return 0.0; }   // una sola etapa
 
 struct EnvFollower {   // suaviza el efecto (ganancia en dB) hacia el objetivo
     double g1 = 0, g2 = 0, sus = 0;
@@ -198,7 +202,7 @@ public:
         }
         const double wet = std::max (0.0, std::min (100.0, p.dryWet)) * 0.01, outG = db2lin (p.outGainDb);
         double pwAk[kMaxBands];     // detector de potencia: ventana ~2 ms, mas larga en bandas graves (varios ciclos) para no modular la onda
-        for (int i = 0; i < nb; ++i) { const double fl = i == 0 ? 20.0 : std::max (20.0, p.xover[i - 1]), fh = i == nb - 1 ? 20000.0 : std::max (fl, p.xover[i]); const double fc = std::sqrt (fl * fh); pwAk[i] = std::exp (-1.0 / (std::max (0.002, std::min (0.05, 1.2 / fc)) * fs)); }
+        for (int i = 0; i < nb; ++i) { const double fl = i == 0 ? 20.0 : std::max (20.0, p.xover[i - 1]), fh = i == nb - 1 ? 20000.0 : std::max (fl, p.xover[i]); const double fc = std::sqrt (fl * fh); pwAk[i] = std::exp (-1.0 / (0.3 * std::max (0.002, std::min (0.05, 1.2 / fc)) * fs)); }
         const double dynAtk = 1.0 - std::exp (-1.0 / (0.005 * fs)), dynRel = 1.0 - std::exp (-1.0 / (0.15 * fs));
         const double agC = std::exp (-1.0 / (1.5 * fs));
         for (int i = 0; i < n; ++i)
