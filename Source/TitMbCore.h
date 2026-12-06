@@ -82,7 +82,7 @@ struct Splitter {
 enum DynType { CompDown = 0, CompUp = 1, ExpDown = 2, ExpUp = 3 };
 
 struct DynParams {
-    int type = CompDown; double thr = -18, ratio = 4, knee = 24, attackPct = 20, releasePct = 20, rangeDb = 6, gainDb = 0;   // ataque/release en % como el original medido
+    int type = CompDown; double thr = -18, ratio = 4, knee = 24, attackPct = 20, releasePct = 20, rangeDb = 6, gainDb = 0; bool autoRel = false;   // ataque/release en % como el original medido; autoRel = release que se adapta a la musica
 };
 
 // Ganancia estatica en dB (negativa = reduce, positiva = sube) para un nivel de entrada L (dB)
@@ -115,12 +115,16 @@ inline double releaseTau1Ms (double pct) { return std::exp (4.70 - 0.0081 * pct 
 inline double releaseTau2Ms (double pct) { const double s = std::min (1.0, pct / 50.0); return releaseTau1Ms (pct) * s * s; }
 
 struct EnvFollower {   // suaviza el efecto (ganancia en dB) hacia el objetivo
-    double g1 = 0, g2 = 0;
+    double g1 = 0, g2 = 0, sus = 0;
     inline double process (double target, double aCoef, double rCoef1, double rCoef2) {
         const double c = (std::fabs (target) > std::fabs (g1)) ? aCoef : rCoef1; g1 = target + c * (g1 - target);
         if (std::fabs (g1) >= std::fabs (g2)) g2 = g1; else g2 = g1 + rCoef2 * (g2 - g1);
         return g2; }
-    void reset() { g1 = g2 = 0; }
+    // release automatico: rapido tras golpes cortos y lento si la accion se mantiene (sus = cuanto lleva actuando, 0..1)
+    inline double processAuto (double target, double aCoef, double f1, double s1, double f2, double s2, double kSus) {
+        sus += ((std::fabs (g2) > 0.5 ? 1.0 : 0.0) - sus) * kSus;
+        return process (target, aCoef, f1 + (s1 - f1) * sus, f2 + (s2 - f2) * sus); }
+    void reset() { g1 = g2 = sus = 0; }
 };
 
 inline double msToCoef (double ms, double fs) { return ms <= 0.0001 ? 0.0 : std::exp (-1.0 / (0.001 * ms * fs)); }
@@ -183,9 +187,10 @@ public:
         for (int c = 0; c < 2; ++c) { sp[c].setup (nb, p.xover, p.xslope); spExt[c].setup (nb, p.xover, p.xslope); }
         bool anySolo = false, needExt = false;
         for (int i = 0; i < nb; ++i) { anySolo |= p.band[i].solo; needExt |= (p.band[i].scSource == 1 && eL != nullptr); }
-        double cA[kMaxBands], cR[kMaxBands], cR2[kMaxBands];
+        double cA[kMaxBands], cR[kMaxBands], cR2[kMaxBands], aF1[kMaxBands], aS1[kMaxBands], aF2[kMaxBands], aS2[kMaxBands]; const double kSusA = 1.0 - std::exp (-1.0 / (0.4 * fs));
         for (int i = 0; i < nb; ++i) {
             cA[i] = msToCoef (attackTauMs (p.band[i].dyn.attackPct), fs); cR[i] = msToCoef (releaseTau1Ms (p.band[i].dyn.releasePct), fs); cR2[i] = msToCoef (releaseTau2Ms (p.band[i].dyn.releasePct), fs);
+            aF1[i] = msToCoef (80.0, fs); aS1[i] = msToCoef (900.0, fs); aF2[i] = msToCoef (15.0, fs); aS2[i] = msToCoef (180.0, fs);
             BandState& st = bs[(size_t) i]; const BandParams& bp = p.band[i];
             if (bp.scHp != st.lastHp) { st.lastHp = bp.scHp; for (int c = 0; c < 2; ++c) { st.hp[c] = bp.scHp > 0 ? Biquad::highpass (fs, std::min (bp.scHp, 0.45 * fs), 0.7071) : Biquad(); } }
             if (bp.scLp != st.lastLp) { st.lastLp = bp.scLp; for (int c = 0; c < 2; ++c) { st.lp[c] = bp.scLp > 0 ? Biquad::lowpass (fs, std::min (bp.scLp, 0.45 * fs), 0.7071) : Biquad(); } }
@@ -237,7 +242,7 @@ public:
                            const double e0 = link * mx + (1 - link) * a0, e1 = link * mx + (1 - link) * a1;
                            ef[0] = 10.0 * std::log10 (2.0 * e0 * e0 + 1e-18); ef[1] = 10.0 * std::log10 (2.0 * e1 * e1 + 1e-18); }
                     double gl[2];
-                    for (int c = 0; c < 2; ++c) { const double target = staticGain (bp.dyn, ef[c]); gl[c] = db2lin (st.env[c].process (target, cA[k], cR[k], cR2[k]) + bp.dyn.gainDb); }
+                    for (int c = 0; c < 2; ++c) { const double target = staticGain (bp.dyn, ef[c]); gl[c] = db2lin ((bp.dyn.autoRel ? st.env[c].processAuto (target, cA[k], aF1[k], aS1[k], aF2[k], aS2[k], kSusA) : st.env[c].process (target, cA[k], cR[k], cR2[k])) + bp.dyn.gainDb); }
                     if (bp.chMode == 0) { out[0] = au[0] * gl[0]; out[1] = au[1] * gl[1]; }
                     else if (bp.chMode == 1) { out[0] = au[0] * gl[0]; }
                     else if (bp.chMode == 2) { out[1] = au[1] * gl[1]; }

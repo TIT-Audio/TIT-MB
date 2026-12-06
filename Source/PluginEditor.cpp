@@ -2,7 +2,7 @@
 #include "BinaryData.h"
 
 using namespace titmb;
-static const char* kSlotParams[] = { "on", "lo", "hi", "type", "thr", "range", "ratio", "knee", "att", "rel", "gain", "mute", "solo", "byp", "ch", "link", "sc", "schp", "sclp", "free", "freef", "freeq", "look" };
+static const char* kSlotParams[] = { "on", "lo", "hi", "type", "thr", "range", "ratio", "knee", "att", "rel", "arel", "gain", "mute", "solo", "byp", "ch", "link", "sc", "schp", "sclp", "free", "freef", "freeq", "look" };
 static const juce::Colour kOrange (0xffe8a530);
 
 // ============================================================== Panel de controles de la banda
@@ -25,6 +25,7 @@ ControlPanel::ControlPanel (TitMbProcessor& p, TitMbEditor& e) : proc (p), ed (e
     setupButton (bExpand, "EXPAND", [this] { ed.beginEdit(); setP ("type", (float) (2 + ((int) proc.getParam (id ("type")) & 1))); });
     setupButton (bDown, "DOWN", [this] { ed.beginEdit(); setP ("type", (float) (((int) proc.getParam (id ("type")) & 2) + 0)); });
     setupButton (bUp, "UP", [this] { ed.beginEdit(); setP ("type", (float) (((int) proc.getParam (id ("type")) & 2) + 1)); });
+    setupButton (bAutoRel, "A", [this] { ed.beginEdit(); setP ("arel", proc.getParam (id ("arel")) > 0.5f ? 0.f : 1.f); });
     setupButton (bBand, "BAND", [this] { ed.beginEdit(); setP ("free", 0.f); });
     setupButton (bFree, "FREE", [this] { ed.beginEdit(); setP ("free", 1.f); });
     setupButton (bInt, "IN", [this] { ed.beginEdit(); setP ("sc", 0.f); });
@@ -68,7 +69,7 @@ void ControlPanel::refresh()
     const auto acc = look.accent;
     auto tg = [&] (juce::TextButton& b, bool on) { b.setToggleState (on, juce::dontSendNotification); b.setColour (juce::TextButton::buttonOnColourId, acc); };
     tg (bCompress, (t >> 1) == 0); tg (bExpand, (t >> 1) == 1); tg (bDown, (t & 1) == 0); tg (bUp, (t & 1) == 1);
-    tg (bBand, ! fr); tg (bFree, fr); tg (bInt, ! ext); tg (bExt, ext); tg (bExpert, expertOn); tg (bAudition, (int) proc.getParam ("audition") == slot + 1); tg (bPower, proc.getParam (id ("byp")) < 0.5f);
+    tg (bAutoRel, proc.getParam (id ("arel")) > 0.5f); rel.setAlpha (proc.getParam (id ("arel")) > 0.5f ? 0.4f : 1.f); tg (bBand, ! fr); tg (bFree, fr); tg (bInt, ! ext); tg (bExt, ext); tg (bExpert, expertOn); tg (bAudition, (int) proc.getParam ("audition") == slot + 1); tg (bPower, proc.getParam (id ("byp")) < 0.5f);
     tg (bSt, ch == 0); tg (bL, ch == 1); tg (bR, ch == 2); tg (bM, ch == 3); tg (bS, ch == 4);
     // los mandos que no sirven en el modo elegido desaparecen
     const bool ex = expertOn;
@@ -96,6 +97,7 @@ void ControlPanel::resized()
     for (int i = 0; i < 5; ++i) { const int x = 14 + i * 88; ls[i]->setBounds (x, 30, 84, 14); ks[i]->setBounds (x, 44, 84, 92); }
     bCompress.setBounds (470, 50, 78, 22); bExpand.setBounds (550, 50, 78, 22);
     bDown.setBounds (470, 76, 78, 22); bUp.setBounds (550, 76, 78, 22);
+    bAutoRel.setBounds (14 + 3 * 88 + 60, 136, 24, 14);   // pequeno, debajo del knob de release
     bBand.setBounds (470, 122, 78, 22); bFree.setBounds (550, 122, 78, 22);
     bInt.setBounds (470, 148, 78, 22); bExt.setBounds (550, 148, 78, 22); bAudition.setBounds (470, 174, 158, 22);
     lRatio.setBounds (14, 136, 140, 14); ratio.setBounds (14, 150, 220, 22);
