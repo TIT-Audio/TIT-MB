@@ -203,7 +203,7 @@ public:
         const double wet = std::max (0.0, std::min (100.0, p.dryWet)) * 0.01, outG = db2lin (p.outGainDb);
         double pwAk[kMaxBands];     // detector de potencia: ventana ~2 ms, mas larga en bandas graves (varios ciclos) para no modular la onda
         for (int i = 0; i < nb; ++i) { const double fl = i == 0 ? 20.0 : std::max (20.0, p.xover[i - 1]), fh = i == nb - 1 ? 20000.0 : std::max (fl, p.xover[i]); const double fc = std::sqrt (fl * fh); pwAk[i] = std::exp (-1.0 / (0.3 * std::max (0.002, std::min (0.05, 1.2 / fc)) * fs)); }
-        const double dynAtk = 1.0 - std::exp (-1.0 / (0.003 * fs)), dynRel = 1.0 - std::exp (-1.0 / (0.025 * fs));   // fundidos cortos: la zona de cancelacion en el cruce dura pocos ms
+        const double dynAtk = 1.0 - std::exp (-1.0 / (0.005 * fs)), dynRel = 1.0 - std::exp (-1.0 / (0.15 * fs));
         const double agC = std::exp (-1.0 / (1.5 * fs));
         for (int i = 0; i < n; ++i)
         {
@@ -214,7 +214,7 @@ public:
             else { sp[0].process (xl, bl); sp[1].process (xr, br); }
             if (needExt) { spExt[0].process (el, ebl); spExt[1].process (er, ebr); }
             double sumL = 0, sumR = 0, sumAuL = 0, sumAuR = 0, actMax = 0;
-            const bool dynBlend = (p.phaseMode == 3);   // la mezcla entrada/suma de fase minima causaba cancelaciones de fase: la fase dinamica usa siempre la suma de bandas (todo-paso, magnitud plana) sin latencia
+            const bool dynBlend = false;   // la mezcla entrada/suma de fase minima causaba cancelaciones de fase: la fase dinamica usa siempre la suma de bandas (todo-paso, magnitud plana) sin latencia
             for (int k = 0; k < nb; ++k)
             {
                 const BandParams& bp = p.band[k]; BandState& st = bs[(size_t) k];
