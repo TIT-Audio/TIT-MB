@@ -205,7 +205,7 @@ public:
             else { sp[0].process (xl, bl); sp[1].process (xr, br); }
             if (needExt) { spExt[0].process (el, ebl); spExt[1].process (er, ebr); }
             double sumL = 0, sumR = 0, sumAuL = 0, sumAuR = 0, actMax = 0;
-            const bool dynBlend = (p.phaseMode == 2 && ! anySolo);
+            const bool dynBlend = false;   // la mezcla entrada/suma de fase minima causaba cancelaciones de fase: la fase dinamica usa siempre la suma de bandas (todo-paso, magnitud plana) sin latencia
             for (int k = 0; k < nb; ++k)
             {
                 const BandParams& bp = p.band[k]; BandState& st = bs[(size_t) k];
