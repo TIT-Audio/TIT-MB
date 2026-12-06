@@ -152,7 +152,7 @@ struct Params {
     int nBands = 1; double xover[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; double xslope[kMaxBands - 1] = { 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24 }; double slope = 24;   // xslope = pendiente de cada crossover en dB/oct (24..96, con decimales)
     BandParams band[kMaxBands];
     double dryWet = 100; bool autogain = false; double outGainDb = 0;
-    int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR), 2 dinamica (sin latencia: entrada + suma de (ganancia-1)*banda)
+    int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR), 2 "optimizada" (antes llamada dinamica): hoy se comporta como fase minima, sin latencia extra; la fase dinamica de verdad esta pendiente
     int audSeg = -1;         // audicion: segmento cuya senal de deteccion (con sus filtros de sidechain) se escucha en lugar de la salida
     int linDelay = 0;        // retardo (muestras) de las bandas lineales
 };
