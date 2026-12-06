@@ -580,6 +580,24 @@ void TitMbEditor::mouseDoubleClick (const juce::MouseEvent& e)
             return;
         }
     }
+    {   // doble clic en la curva del rango de una banda: escribir los dB (por ejemplo +3 o -2.5)
+        const int sb = slotAt (pt.x);
+        if (sb >= 0)
+        {
+            const int ty = (int) proc.getParam (bandId (sb, "type")); const double rg = proc.getParam (bandId (sb, "range")) * ((ty == 0 || ty == 2) ? -1.0 : 1.0);
+            const double G = std::pow (10.0, rg / 20.0), mg = bandMag (sb, xToFreq (pt.x));
+            const float cy = gainToY (20.0 * std::log10 (std::max (1e-4, 1.0 + (G - 1.0) * mg)));
+            if (std::abs (pt.y - cy) < 9.f && std::abs (pt.y - zeroY()) > 6.f)
+            {
+                drag = NoDrag; selectBand (sb);
+                askNumber ({ (int) pt.x - 40, (int) pt.y - 30, 80, 22 }, (rg > 0 ? "+" : "") + juce::String (rg, 2), [this, sb] (double v)
+                {   proc.pushUndo(); const int t0 = (int) proc.getParam (bandId (sb, "type")); const bool wasNeg = (t0 == 0 || t0 == 2);
+                    const double sg = juce::jlimit (-30.0, 30.0, v); const bool neg = sg < 0.0; const int nt = (neg == wasNeg) ? t0 : (t0 ^ 3);
+                    if (nt != t0) proc.setParam (bandId (sb, "type"), (float) nt);
+                    proc.setParam (bandId (sb, "range"), (float) std::abs (sg)); layoutPanel(); repaint(); });
+            }
+        }
+    }
 }
 
 void TitMbEditor::mouseUp (const juce::MouseEvent& e) { if (dragSlope && (drag == EdgeLo || drag == EdgeHi) && e.getDistanceFromDragStart() < 3)
