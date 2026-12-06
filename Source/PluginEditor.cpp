@@ -131,7 +131,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     btn (bSettings, "Ajustes", [this] { showSettings(); });
     btn (bAnalyzer, "", [this] { analyzerMode = (analyzerMode + 1) % 4; TitMbProcessor::setSettingInt ("analyzerView", analyzerMode); });
     btn (bLook, "Lookahead", [this] { proc.pushUndo(); proc.setParam ("lookon", proc.getParam ("lookon") > 0.5f ? 0.f : 1.f); });
-    btn (bPhase, "", [this] { proc.pushUndo(); proc.setParam ("phase", (float) (((int) proc.getParam ("phase") + 1) % 3)); });
+    btn (bPhase, "", [this] { proc.pushUndo(); proc.setParam ("phase", (float) (((int) proc.getParam ("phase") + 1) % 4)); });
     btn (bOs, "", [this] { proc.pushUndo(); proc.setParam ("os", (float) (((int) proc.getParam ("os") + 1) % 4)); });
     btn (bSlope, "", [this] { proc.pushUndo(); const float v = (float) (std::fmod (std::floor (proc.getParam ("slope") / 24.0 + 0.5) * 24.0, 96.0) + 24.0); proc.setParam ("slope", v); for (int s = 0; s < 6; ++s) { proc.setParam (bandId (s, "slo"), v); proc.setParam (bandId (s, "shi"), v); } });
     btn (bAuto, "Autogain", [this] { proc.pushUndo(); proc.setParam ("autogain", proc.getParam ("autogain") > 0.5f ? 0.f : 1.f); });
@@ -650,7 +650,7 @@ void TitMbEditor::timerCallback()
     bPreset.setButtonText (presetName.isNotEmpty() ? presetName : "Preset"); { juce::Font f (juce::FontOptions (13.f)); bPreset.setSize (juce::jlimit (50, 150, juce::GlyphArrangement::getStringWidthInt (f, bPreset.getButtonText()) + 18), 26); }
     static const char* an[4] = { "Off", "Pre", "Post", "Pre+Post" }; bAnalyzer.setButtonText (juce::String ("Analizador: ") + an[analyzerMode]);
     { static const char* os[4] = { "Sobremuestreo: no", "Sobremuestreo x2", "Sobremuestreo x4", "Sobremuestreo x8" }; bOs.setButtonText (os[juce::jlimit (0, 3, (int) proc.getParam ("os"))]); }
-    { static const char* ph[3] = { "Fase: optimizada", "Fase: lineal", "Fase: minima" }; bPhase.setButtonText (ph[juce::jlimit (0, 2, (int) proc.getParam ("phase"))]); }
+    { static const char* ph[4] = { "Fase: optimizada", "Fase: lineal", "Fase: minima", "Fase: dinamica beta" }; bPhase.setButtonText (ph[juce::jlimit (0, 3, (int) proc.getParam ("phase"))]); }
     bSlope.setButtonText (juce::String ("Pendiente ") + juce::String ((double) proc.getParam ("slope"), 1) + " dB/oct");
     bScale.setButtonText (juce::String ((int) gScale) + " dB");
     bLook.setToggleState (proc.getParam ("lookon") > 0.5f, juce::dontSendNotification); bAuto.setToggleState (proc.getParam ("autogain") > 0.5f, juce::dontSendNotification);

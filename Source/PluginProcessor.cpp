@@ -67,7 +67,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
     }
     C ("audition", "Audition", { "Off", "Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6" }, 0);
     C ("os", "Oversampling", { "Off", "2x", "4x", "8x" }, 1);
-    C ("phase", "Phase mode", { "Dynamic", "Linear", "Minimum" }, 0);
+    C ("phase", "Phase mode", { "Dynamic", "Linear", "Minimum", "Dynamic beta" }, 0);
     F ("slope", "Crossover slope", 24.f, 96.f, 24.f, 1.f, 0.1f);
     F ("drywet", "Dry/Wet", 0.f, 100.f, 100.f, 1.f, 1.f);
     B ("autogain", "Autogain", settingInt ("autogain", 0) != 0);
@@ -220,7 +220,7 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const int osIdx = juce::jlimit (0, 3, (int) rp ("os")->load()), fct = 1 << osIdx;
         const bool useOs = osIdx > 0 && n <= curBlock;
         if (useOs != (lastOs > 0) || (useOs && osIdx != lastOs) || (!useOs && lastOs != 0)) { lastOs = useOs ? osIdx : 0; engine.prepare (sampleRate * (useOs ? fct : 1)); lastLatency = -1; linNSeg = -1; }
-        const int phIdx = (int) rp ("phase")->load(); p.phaseMode = phIdx == 0 ? 2 : 0;
+        const int phIdx = (int) rp ("phase")->load(); p.phaseMode = phIdx == 0 ? 2 : (phIdx == 3 ? 3 : 0);
         const bool lin = phIdx == 1 && !useOs && n <= curBlock;
         const float* const* lb = nullptr;
         if (lin)
