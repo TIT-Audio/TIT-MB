@@ -647,7 +647,7 @@ void TitMbEditor::resized()
     const int fy1 = h - 62, fy2 = h - 32;   // dos filas: botones arriba, Dry/Wet y Salida abajo (nada se solapa)
     int x = 10; auto put = [&] (juce::Component& b, int wd) { b.setBounds (x, fy1, wd, 26); x += wd + 6; };
     put (bAnalyzer, 160); put (bLook, 100); put (bSlope, 170); put (bAuto, 90); put (bPhase, 150); put (bOs, 170);
-    bScale.setBounds ((int) dispArea().getRight() - 170, (int) dispArea().getY() + 6, 62, 22);
+    bScale.setBounds (bSettings.getX() - 68, bSettings.getY(), 62, bSettings.getHeight());   // en la barra de arriba, a la izquierda de ajustes: ya no tapa el boton S de las bandas agudas
     lWet.setBounds (10, fy2, 70, 26); sWet.setBounds (84, fy2, 220, 26); lOut.setBounds (330, fy2, 60, 26); sOut.setBounds (394, fy2, 200, 26);
     layoutPanel();
 }
