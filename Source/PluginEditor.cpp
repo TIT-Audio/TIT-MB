@@ -117,7 +117,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     setLookAndFeel (&look); setWantsKeyboardFocus (true);
     setResizable (true, true); setResizeLimits (900, 540, 2600, 1500);
     setSize (juce::jlimit (900, 2600, proc.editorWidth), juce::jlimit (540, 1500, proc.editorHeight));
-    fftMode = true;   // solo curva FFT (se quito el analizador de barritas) analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
+    fftMode = true; analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
     reloadColours(); loadBackground();
 
     auto btn = [this] (juce::TextButton& b, const juce::String& t, std::function<void()> cb) {
