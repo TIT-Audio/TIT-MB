@@ -7,7 +7,7 @@ Compresor/expansor multibanda gratuito (VST3 / AU) de la suite TIT Audio. Licenc
 - Cuatro tipos de dinámica por banda: compresión hacia abajo / hacia arriba y expansión hacia abajo / hacia arriba, con threshold, range, ratio, knee, ataque, release, salida y lookahead.
 - Crossovers Linkwitz-Riley de 24, 48, 72 o 96 dB/oct (suma plana).
 - Por banda: solo, mute, bypass, canales (estéreo / L / R / Mid / Side), enlace estéreo, sidechain interno o externo, filtro paso alto/bajo del detector y sidechain libre (el detector escucha otra frecuencia).
-- Curva de ganancia en tiempo real sobre el analizador (barritas o FFT, pre/post).
+- Curva de ganancia en tiempo real sobre el analizador (FFT, pre/post o ambos).
 - Dry/Wet global, autogain, presets propios, A/B, copiar/pegar entre instancias, deshacer/rehacer.
 - Proceso interno en 64 bits. Sin bandas, el plugin deja pasar la señal sin tocarla.
 
