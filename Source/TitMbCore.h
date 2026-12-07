@@ -113,8 +113,8 @@ inline double staticGain (const DynParams& p, double L)
     return (g < 0 ? -1.0 : 1.0) * std::min (a, rng * sat);
 }
 
-// Ataque: un polo (constante 0,94 ms al 0 % ... 256 ms al 100 %). Release: una etapa, 1 ms al 0 % ... 2 s al 100 %.
-inline double attackTauMs (double pct) { return 40.5 * std::exp (0.0020 * pct + 0.00016 * pct * pct); }   // medido con musica: ~40 ms al 0 %, ~50 ms al 32 %, ~125 ms al 80 %
+// Ataque: un polo (1 ms al 0 % ... 500 ms al 100 %). Release: una etapa, 1 ms al 0 % ... 2 s al 100 %.
+inline double attackTauMs (double pct) { const double u = std::max (0.0, std::min (100.0, pct)) * 0.01; return 1.0 + 499.0 * u * u; }   // 0 % = casi instantaneo (1 ms), 10 % ~6 ms, 20 % ~21 ms, 50 % ~126 ms, 100 % = 500 ms
 inline double releaseTau1Ms (double pct) { return 1.0 * std::exp (0.076009 * std::max (0.0, std::min (100.0, pct))); }   // 0 % = casi instantaneo (1 ms), 20 % ~4,6 ms, 50 % ~45 ms, 100 % = 2000 ms (curva exponencial)
 inline double releaseTau2Ms (double pct) { (void) pct; return 0.0; }   // una sola etapa
 
