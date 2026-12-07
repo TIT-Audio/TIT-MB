@@ -11,6 +11,14 @@ Compresor/expansor multibanda gratuito (VST3 / AU) de la suite TIT Audio. Licenc
 - Dry/Wet global, autogain, presets propios, A/B, copiar/pegar entre instancias, deshacer/rehacer.
 - Proceso interno en 64 bits. Sin bandas, el plugin deja pasar la señal sin tocarla.
 
+## Ataque y release
+Los dos mandos van en milisegundos:
+- **Ataque:** de 0,1 ms a 500 ms (por defecto 20 ms).
+- **Release:** de 1 ms a 2500 ms (por defecto 5 ms).
+- El recorrido del mando es casi logarítmico: los valores cortos tienen mucho recorrido.
+
+**Suelo del release en graves.** Un release muy corto en una banda de graves modula la onda y distorsiona. Por eso el release real de una banda no baja de unos 800 ms divididos por la frecuencia central de la banda (por ejemplo, una banda de 20 a 150 Hz no baja de unos 15 ms, aunque el mando marque menos; una de 100 a 400 Hz, de unos 4 ms). Por encima de 1 kHz el suelo es de menos de 1 ms y no se nota. El mando sigue mostrando el valor que pusiste. El ataque no tiene suelo por frecuencia.
+
 ## Colores
 Por defecto por orden de creación: roja, azul, verde, violeta, naranja y rosa. En Ajustes se pueden cambiar los colores y también asignarlos por rango de frecuencia.
 
