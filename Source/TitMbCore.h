@@ -82,7 +82,7 @@ struct Splitter {
 enum DynType { CompDown = 0, CompUp = 1, ExpDown = 2, ExpUp = 3 };
 
 struct DynParams {
-    int type = CompDown; double thr = -18, ratio = 4, knee = 24, attackMs = 20, releaseMs = 5, rangeDb = 6, gainDb = 0; bool autoRel = false;   // ataque y release en ms (ataque 0,005-500 ms, release 1-2500 ms); autoRel = release que se adapta a la musica
+    int type = CompDown; double thr = -18, ratio = 4, knee = 24, attackMs = 20, releaseMs = 5, rangeDb = 6, gainDb = 0; bool autoRel = false;   // ataque y release en ms (ataque 0,1-500 ms, release 1-2500 ms); autoRel = release que se adapta a la musica
 };
 
 // Ganancia estatica en dB (negativa = reduce, positiva = sube) para un nivel de entrada L (dB)
@@ -114,7 +114,7 @@ inline double staticGain (const DynParams& p, double L)
 }
 
 // Ataque y release: un polo cada uno, con el tiempo en ms elegido en el mando.
-inline double attackTauMs (double ms) { return std::max (0.005, std::min (500.0, ms)); }     // el mando ya esta en ms: 0,005 ms (casi instantaneo) ... 500 ms
+inline double attackTauMs (double ms) { return std::max (0.1, std::min (500.0, ms)); }     // el mando ya esta en ms: 0,1 ms (casi instantaneo) ... 500 ms
 inline double releaseTau1Ms (double ms) { return std::max (1.0, std::min (2500.0, ms)); }   // 1 ms ... 2500 ms
 inline double releaseTau2Ms (double ms) { (void) ms; return 0.0; }                          // una sola etapa
 
@@ -170,6 +170,9 @@ struct BandState {
     DelayLine dl[2];
 };
 
+// frecuencia central de la banda i (para el suelo anti-distorsion del release en graves)
+inline double bandFc (const Params& p, int i) { const double fl = i == 0 ? 20.0 : std::max (20.0, p.xover[i - 1]), fh = i == p.nBands - 1 ? 20000.0 : std::max (fl, p.xover[i]); return std::max (20.0, std::sqrt (fl * fh)); }
+
 class Engine {
 public:
     static constexpr double kMaxLookMs = 20.0; static constexpr int kMaxLinDelay = 16384;
@@ -193,7 +196,7 @@ public:
         for (int i = 0; i < nb; ++i) { anySolo |= p.band[i].solo; needExt |= (p.band[i].scSource == 1 && eL != nullptr); }
         double cA[kMaxBands], cR[kMaxBands], cR2[kMaxBands], aF1[kMaxBands], aS1[kMaxBands], aF2[kMaxBands], aS2[kMaxBands]; const double kSusA = 1.0 - std::exp (-1.0 / (0.4 * fs));
         for (int i = 0; i < nb; ++i) {
-            cA[i] = msToCoef (attackTauMs (p.band[i].dyn.attackMs), fs); cR[i] = msToCoef (releaseTau1Ms (p.band[i].dyn.releaseMs), fs); cR2[i] = msToCoef (releaseTau2Ms (p.band[i].dyn.releaseMs), fs);
+            cA[i] = msToCoef (attackTauMs (p.band[i].dyn.attackMs), fs); cR[i] = msToCoef (std::max (releaseTau1Ms (p.band[i].dyn.releaseMs), 800.0 / bandFc (p, i)), fs); cR2[i] = msToCoef (releaseTau2Ms (p.band[i].dyn.releaseMs), fs);
             aF1[i] = msToCoef (80.0, fs); aS1[i] = msToCoef (900.0, fs); aF2[i] = msToCoef (15.0, fs); aS2[i] = msToCoef (180.0, fs);
             BandState& st = bs[(size_t) i]; const BandParams& bp = p.band[i];
             if (bp.scHp != st.lastHp) { st.lastHp = bp.scHp; for (int c = 0; c < 2; ++c) { st.hp[c] = bp.scHp > 0 ? Biquad::highpass (fs, std::min (bp.scHp, 0.45 * fs), 0.7071) : Biquad(); } }

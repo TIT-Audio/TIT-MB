@@ -46,7 +46,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "range"), n + "Range", 0.f, 30.f, 6.f, 1.f, 0.1f);
         F (bandId (s, "ratio"), n + "Ratio", 1.f, 100.f, 4.f, 0.35f, 0.01f);   // 100 = infinito
         F (bandId (s, "knee"), n + "Knee", 0.f, 72.f, 0.f, 1.f, 0.1f);
-        F (bandId (s, "att"), n + "Attack", 0.005f, 500.f, 20.f, 0.12f, 0.001f);   // ms (curva logaritmica aproximada)
+        F (bandId (s, "att"), n + "Attack", 0.1f, 500.f, 20.f, 0.163f, 0.01f);   // ms (curva logaritmica aproximada)
         F (bandId (s, "rel"), n + "Release", 1.f, 2500.f, 5.f, 0.177f, 0.1f);   // ms
         B (bandId (s, "arel"), n + "Auto release", false);
         F (bandId (s, "gain"), n + "Output", -30.f, 30.f, 0.f, 1.f, 0.1f);
