@@ -117,7 +117,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     setLookAndFeel (&look); setWantsKeyboardFocus (true);
     setResizable (true, true); setResizeLimits (900, 540, 2600, 1500);
     setSize (juce::jlimit (900, 2600, proc.editorWidth), juce::jlimit (540, 1500, proc.editorHeight));
-    fftMode = TitMbProcessor::settingInt ("analyzer", 1) == 1; analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
+    fftMode = true;   // solo curva FFT (se quito el analizador de barritas) analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
     reloadColours(); loadBackground();
 
     auto btn = [this] (juce::TextButton& b, const juce::String& t, std::function<void()> cb) {
@@ -270,10 +270,8 @@ void TitMbEditor::showCopyMenu()
 }
 void TitMbEditor::showSettings()
 {
-    juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 1), an = TitMbProcessor::settingInt ("analyzer", 1);
+    juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 1);
     m.addSectionHeader ("Fondo"); m.addItem (1, "v1 (clasico)", true, bgv == 1); m.addItem (2, "v2 (neon)", true, bgv == 2);
-    m.addSectionHeader ("Analizador (ahora)"); m.addItem (3, "Barritas", true, ! fftMode); m.addItem (4, "FFT (curva)", true, fftMode);
-    m.addSectionHeader ("Analizador (arranque)"); m.addItem (5, "Barritas", true, an == 0); m.addItem (6, "FFT (curva)", true, an == 1);
     m.addSectionHeader ("Colores de las bandas");
     m.addItem (10, "Por orden de creacion", true, colMode == 0); m.addItem (11, "Por rango de frecuencia", true, colMode == 1);
     m.addItem (12, "Elegir colores y rangos..."); m.addItem (13, "Restablecer colores");
@@ -284,8 +282,6 @@ void TitMbEditor::showSettings()
     m.showMenuAsync ({}, [this] (int r)
     {
         if (r == 1 || r == 2) { TitMbProcessor::setSettingInt ("background", r); loadBackground(); }
-        else if (r == 3 || r == 4) fftMode = (r == 4);
-        else if (r == 5 || r == 6) TitMbProcessor::setSettingInt ("analyzer", r - 5);
         else if (r == 10 || r == 11) { TitMbProcessor::setSettingInt ("colmode", r - 10); reloadColours(); }
         else if (r == 13) { for (int i = 1; i <= 6; ++i) { TitMbProcessor::setSettingStr ("col" + juce::String (i), ""); TitMbProcessor::setSettingStr ("rng" + juce::String (i), ""); } reloadColours(); }
         else if (r == 30 || r == 31) TitMbProcessor::setSettingInt ("autoscale", r - 30);
