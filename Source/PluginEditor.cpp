@@ -14,7 +14,9 @@ ControlPanel::ControlPanel (TitMbProcessor& p, TitMbEditor& e) : proc (p), ed (e
         setupSlider (s, param, suffix); s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 74, 16); };
     auto lin = [this] (juce::Slider& s, const char* param, const char* suffix) {
         s.setSliderStyle (juce::Slider::LinearHorizontal); setupSlider (s, param, suffix); s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 62, 18); };
-    knob (thr, "thr", " dB"); knob (range, "range", " dB"); knob (att, "att", " %"); knob (rel, "rel", " %"); knob (gain, "gain", " dB");
+    knob (thr, "thr", " dB"); knob (range, "range", " dB"); knob (att, "att", " ms"); knob (rel, "rel", " ms");
+    auto msText = [] (double v) { return v < 0.1 ? juce::String (v, 3) : v < 1.0 ? juce::String (v, 2) : v < 10.0 ? juce::String (v, 1) : juce::String (juce::roundToInt (v)); };
+    att.textFromValueFunction = msText; rel.textFromValueFunction = msText; knob (gain, "gain", " dB");
     lin (ratio, "ratio", ":1"); ratio.textFromValueFunction = [] (double v) { return v >= 99.9 ? juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x9e")) : juce::String (v, 2); }; lin (knee, "knee", " dB"); lin (look_, "look", " ms");
     lin (link, "link", " %"); lin (schp, "schp", " Hz"); lin (sclp, "sclp", " Hz"); lin (freef, "freef", " Hz"); lin (freeq, "freeq", "");
     auto lab = [this] (juce::Label& l, const char* t) { l.setText (t, juce::dontSendNotification); l.setJustificationType (juce::Justification::centred); l.setFont (juce::FontOptions (11.f, juce::Font::bold)); l.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0)); l.setInterceptsMouseClicks (false, false); addAndMakeVisible (l); };

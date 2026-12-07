@@ -35,7 +35,7 @@ int main(){ const double fs=48000;
     d.type=CompDown; d.thr=-20; d.ratio=100; d.rangeDb=6; chk("rango 6 dB: reduccion suave hacia el rango (medido con musica; 20 dB -> -5.43)",staticGain(d,0),-5.427,0.005); }
   // 3) compresion real: tono de 1 kHz por la banda, nivel estable
   { Engine e; e.prepare(fs); Params p; p.nBands=3; p.xover[0]=300; p.xover[1]=3000; p.slope=1; for(int q=0;q<12;++q) p.xslope[q]=48; for(int k=0;k<3;++k) p.band[k].dyn.thr=20;
-    p.band[1].dyn.type=CompDown; p.band[1].dyn.thr=-30; p.band[1].dyn.ratio=4; p.band[1].dyn.knee=0; p.band[1].dyn.attackPct=0; p.band[1].dyn.releasePct=0; p.band[1].dyn.rangeDb=30;
+    p.band[1].dyn.type=CompDown; p.band[1].dyn.thr=-30; p.band[1].dyn.ratio=4; p.band[1].dyn.knee=0; p.band[1].dyn.attackMs=1; p.band[1].dyn.releaseMs=1; p.band[1].dyn.rangeDb=30;
     const int N=96000; std::vector<float> L(N),R(N); const double A=std::pow(10,-18.0/20)*std::sqrt(2.0); for(int i=0;i<N;++i) L[i]=R[i]=(float)(A*std::sin(2*kPi*1000*i/fs));
     e.process(L.data(),R.data(),nullptr,nullptr,N,p); double outLev=rmsDb(L,48000,N);
     // seno de -18 dB rms = -15 dB de pico; umbral -30: 15 dB sobre umbral -> reduce 11.25 dB -> sale -29.25 dB rms

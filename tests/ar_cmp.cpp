@@ -9,7 +9,7 @@ int main(){ const double fs=48000;
   const double attRef[3][11]={{-15.45,-15.04,-15.0,-15,-15,-15,-15,-15,-15,-15,-15},{-1.67,-3.21,-5.18,-7.31,-10.82,-13.77,-14.89,-15,-15,-15,-15},{-0.11,-0.23,-0.39,-0.62,-1.16,-2.18,-4.0,-6.91,-10.27,-12.81,-14.31}};
   const double relRef[3][14]={{-15.0,-14.73,-14.07,-12.84,-9.75,-6.17,-2.47,-0.99,-0.16,-0.01,0,0,0,0},{-15.0,-14.99,-14.98,-14.91,-14.44,-13.14,-9.85,-6.82,-2.9,-0.71,-0.1,-0.01,0,0},{-14.95,-14.95,-14.95,-14.95,-14.94,-14.91,-14.77,-14.57,-14.0,-12.91,-11.29,-9.68,-8.21,-6.92}};
   for(int k=0;k<3;++k){
-    Engine e; e.prepare(fs); Params p; p.nBands=1; BandParams& b=p.band[0]; b.dyn.type=CompDown; b.dyn.thr=-30; b.dyn.ratio=4; b.dyn.knee=0; b.dyn.rangeDb=30; b.dyn.attackPct=pct[k]; b.dyn.releasePct=pct[k]; b.lookaheadMs=1;
+    Engine e; e.prepare(fs); Params p; p.nBands=1; BandParams& b=p.band[0]; b.dyn.type=CompDown; b.dyn.thr=-30; b.dyn.ratio=4; b.dyn.knee=0; b.dyn.rangeDb=30; b.dyn.attackMs=pct[k]; b.dyn.releaseMs=pct[k]; b.lookaheadMs=1;
     const int N=(int)(10*fs); std::vector<float> L(N),R(N); std::vector<double> inl(N);
     for(int i=0;i<N;++i){ double t=i/fs; double db=(t<1.5||(t>=3.0&&t<5.5)||t>=7.0)?-40.0:-10.0; inl[i]=db; L[i]=R[i]=(float)(std::pow(10,db/20)*std::sin(2*kPi*1000*i/fs)); }
     e.process(L.data(),R.data(),nullptr,nullptr,N,p); const int lat=e.latencySamples(p);

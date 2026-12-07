@@ -46,8 +46,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "range"), n + "Range", 0.f, 30.f, 6.f, 1.f, 0.1f);
         F (bandId (s, "ratio"), n + "Ratio", 1.f, 100.f, 4.f, 0.35f, 0.01f);   // 100 = infinito
         F (bandId (s, "knee"), n + "Knee", 0.f, 72.f, 0.f, 1.f, 0.1f);
-        F (bandId (s, "att"), n + "Attack", 0.f, 100.f, 20.f, 1.f, 0.1f);
-        F (bandId (s, "rel"), n + "Release", 0.f, 100.f, 20.f, 1.f, 0.1f);
+        F (bandId (s, "att"), n + "Attack", 0.005f, 500.f, 20.f, 0.12f, 0.001f);   // ms (curva logaritmica aproximada)
+        F (bandId (s, "rel"), n + "Release", 1.f, 2500.f, 5.f, 0.177f, 0.1f);   // ms
         B (bandId (s, "arel"), n + "Auto release", false);
         F (bandId (s, "gain"), n + "Output", -30.f, 30.f, 0.f, 1.f, 0.1f);
         B (bandId (s, "mute"), n + "Mute", false);
@@ -170,7 +170,7 @@ int TitMbProcessor::buildEngineParams (Params& p, int* segToSlot) const
         b.mute = rp (bandId (s, "mute"))->load() > 0.5f; b.solo = rp (bandId (s, "solo"))->load() > 0.5f; b.bypass = rp (bandId (s, "byp"))->load() > 0.5f;
         b.dyn.type = (int) rp (bandId (s, "type"))->load(); b.dyn.thr = rp (bandId (s, "thr"))->load(); b.dyn.rangeDb = rp (bandId (s, "range"))->load();
         b.dyn.ratio = rp (bandId (s, "ratio"))->load() >= 99.9f ? 1.0e6 : (double) rp (bandId (s, "ratio"))->load(); b.dyn.knee = rp (bandId (s, "knee"))->load();
-        b.dyn.attackPct = rp (bandId (s, "att"))->load(); b.dyn.releasePct = rp (bandId (s, "rel"))->load(); b.dyn.gainDb = rp (bandId (s, "gain"))->load(); b.dyn.autoRel = rp (bandId (s, "arel"))->load() > 0.5f;
+        b.dyn.attackMs = rp (bandId (s, "att"))->load(); b.dyn.releaseMs = rp (bandId (s, "rel"))->load(); b.dyn.gainDb = rp (bandId (s, "gain"))->load(); b.dyn.autoRel = rp (bandId (s, "arel"))->load() > 0.5f;
         b.chMode = (int) rp (bandId (s, "ch"))->load(); b.stereoLink = rp (bandId (s, "link"))->load(); b.scSource = (int) rp (bandId (s, "sc"))->load();
         b.scHp = rp (bandId (s, "schp"))->load(); b.scLp = rp (bandId (s, "sclp"))->load();
         b.freeSc = rp (bandId (s, "free"))->load() > 0.5f; b.freeFreq = rp (bandId (s, "freef"))->load(); b.freeQ = rp (bandId (s, "freeq"))->load();

@@ -82,7 +82,7 @@ struct Splitter {
 enum DynType { CompDown = 0, CompUp = 1, ExpDown = 2, ExpUp = 3 };
 
 struct DynParams {
-    int type = CompDown; double thr = -18, ratio = 4, knee = 24, attackPct = 20, releasePct = 20, rangeDb = 6, gainDb = 0; bool autoRel = false;   // ataque/release en % como el original medido; autoRel = release que se adapta a la musica
+    int type = CompDown; double thr = -18, ratio = 4, knee = 24, attackMs = 20, releaseMs = 5, rangeDb = 6, gainDb = 0; bool autoRel = false;   // ataque y release en ms (ataque 0,005-500 ms, release 1-2500 ms); autoRel = release que se adapta a la musica
 };
 
 // Ganancia estatica en dB (negativa = reduce, positiva = sube) para un nivel de entrada L (dB)
@@ -113,10 +113,10 @@ inline double staticGain (const DynParams& p, double L)
     return (g < 0 ? -1.0 : 1.0) * std::min (a, rng * sat);
 }
 
-// Ataque: un polo (1 ms al 0 % ... 500 ms al 100 %). Release: una etapa, 1 ms al 0 % ... 2 s al 100 %.
-inline double attackTauMs (double pct) { const double u = std::max (0.0, std::min (100.0, pct)) * 0.01; return 1.0 + 499.0 * u * u; }   // 0 % = casi instantaneo (1 ms), 10 % ~6 ms, 20 % ~21 ms, 50 % ~126 ms, 100 % = 500 ms
-inline double releaseTau1Ms (double pct) { return 1.0 * std::exp (0.076009 * std::max (0.0, std::min (100.0, pct))); }   // 0 % = casi instantaneo (1 ms), 20 % ~4,6 ms, 50 % ~45 ms, 100 % = 2000 ms (curva exponencial)
-inline double releaseTau2Ms (double pct) { (void) pct; return 0.0; }   // una sola etapa
+// Ataque y release: un polo cada uno, con el tiempo en ms elegido en el mando.
+inline double attackTauMs (double ms) { return std::max (0.005, std::min (500.0, ms)); }     // el mando ya esta en ms: 0,005 ms (casi instantaneo) ... 500 ms
+inline double releaseTau1Ms (double ms) { return std::max (1.0, std::min (2500.0, ms)); }   // 1 ms ... 2500 ms
+inline double releaseTau2Ms (double ms) { (void) ms; return 0.0; }                          // una sola etapa
 
 struct EnvFollower {   // suaviza el efecto (ganancia en dB) hacia el objetivo
     double g1 = 0, g2 = 0, sus = 0;
@@ -193,7 +193,7 @@ public:
         for (int i = 0; i < nb; ++i) { anySolo |= p.band[i].solo; needExt |= (p.band[i].scSource == 1 && eL != nullptr); }
         double cA[kMaxBands], cR[kMaxBands], cR2[kMaxBands], aF1[kMaxBands], aS1[kMaxBands], aF2[kMaxBands], aS2[kMaxBands]; const double kSusA = 1.0 - std::exp (-1.0 / (0.4 * fs));
         for (int i = 0; i < nb; ++i) {
-            cA[i] = msToCoef (attackTauMs (p.band[i].dyn.attackPct), fs); cR[i] = msToCoef (releaseTau1Ms (p.band[i].dyn.releasePct), fs); cR2[i] = msToCoef (releaseTau2Ms (p.band[i].dyn.releasePct), fs);
+            cA[i] = msToCoef (attackTauMs (p.band[i].dyn.attackMs), fs); cR[i] = msToCoef (releaseTau1Ms (p.band[i].dyn.releaseMs), fs); cR2[i] = msToCoef (releaseTau2Ms (p.band[i].dyn.releaseMs), fs);
             aF1[i] = msToCoef (80.0, fs); aS1[i] = msToCoef (900.0, fs); aF2[i] = msToCoef (15.0, fs); aS2[i] = msToCoef (180.0, fs);
             BandState& st = bs[(size_t) i]; const BandParams& bp = p.band[i];
             if (bp.scHp != st.lastHp) { st.lastHp = bp.scHp; for (int c = 0; c < 2; ++c) { st.hp[c] = bp.scHp > 0 ? Biquad::highpass (fs, std::min (bp.scHp, 0.45 * fs), 0.7071) : Biquad(); } }
