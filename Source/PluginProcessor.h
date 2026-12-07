@@ -63,7 +63,7 @@ public:
     std::atomic<float> inPeakDb { -120.f }, outPeakDb { -120.f };
     std::atomic<double> sampleRate { 48000.0 };
     juce::AbstractFifo preFifo { 65536 }, postFifo { 65536 };
-    std::vector<float> preBuf = std::vector<float> (65536), postBuf = std::vector<float> (65536);
+    std::vector<float> preBuf = std::vector<float> (65536), postBuf = std::vector<float> (65536), preBufR = std::vector<float> (65536), postBufR = std::vector<float> (65536);
     int editorWidth = 1100, editorHeight = 680;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

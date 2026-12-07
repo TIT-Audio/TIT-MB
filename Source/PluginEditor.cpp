@@ -119,7 +119,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     setLookAndFeel (&look); setWantsKeyboardFocus (true);
     setResizable (true, true); setResizeLimits (900, 540, 2600, 1500);
     setSize (juce::jlimit (900, 2600, proc.editorWidth), juce::jlimit (540, 1500, proc.editorHeight));
-    fftMode = true; analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
+    fftMode = TitMbProcessor::settingInt ("analyzerFft", 1) != 0; analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
     reloadColours(); loadBackground();
 
     auto btn = [this] (juce::TextButton& b, const juce::String& t, std::function<void()> cb) {
@@ -274,6 +274,7 @@ void TitMbEditor::showSettings()
 {
     juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 1);
     m.addSectionHeader ("Fondo"); m.addItem (1, "v1 (clasico)", true, bgv == 1); m.addItem (2, "v2 (neon)", true, bgv == 2);
+    m.addSectionHeader ("Analizador"); m.addItem (40, "Barritas (RTA)", true, ! fftMode); m.addItem (41, "FFT (curva)", true, fftMode);
     m.addSectionHeader ("Colores de las bandas");
     m.addItem (10, "Por orden de creacion", true, colMode == 0); m.addItem (11, "Por rango de frecuencia", true, colMode == 1);
     m.addItem (12, "Elegir colores y rangos..."); m.addItem (13, "Restablecer colores");
@@ -284,6 +285,7 @@ void TitMbEditor::showSettings()
     m.showMenuAsync ({}, [this] (int r)
     {
         if (r == 1 || r == 2) { TitMbProcessor::setSettingInt ("background", r); loadBackground(); }
+        else if (r == 40 || r == 41) { fftMode = (r == 41); TitMbProcessor::setSettingInt ("analyzerFft", fftMode ? 1 : 0); repaint(); }
         else if (r == 10 || r == 11) { TitMbProcessor::setSettingInt ("colmode", r - 10); reloadColours(); }
         else if (r == 13) { for (int i = 1; i <= 6; ++i) { TitMbProcessor::setSettingStr ("col" + juce::String (i), ""); TitMbProcessor::setSettingStr ("rng" + juce::String (i), ""); } reloadColours(); }
         else if (r == 30 || r == 31) TitMbProcessor::setSettingInt ("autoscale", r - 30);
@@ -631,13 +633,14 @@ bool TitMbEditor::keyPressed (const juce::KeyPress& k)
 void TitMbEditor::timerCallback()
 {
     const double sr = proc.sampleRate.load();
-    if (sr != specSr) { specSr = sr; specPre.prepare (sr, 20.0, 20000.0, 6.0); specPost.prepare (sr, 20.0, 20000.0, 6.0); }
-    auto pull = [] (juce::AbstractFifo& f, std::vector<float>& buf, Spectrum& sp) {
+    if (sr != specSr) { specSr = sr; specPre.prepare (sr); specPost.prepare (sr); }
+    auto pull = [] (juce::AbstractFifo& f, std::vector<float>& bl, std::vector<float>& br, titspec::StereoSpectrum& sp) {
         int s1, z1, s2, z2; f.prepareToRead (f.getNumReady(), s1, z1, s2, z2);
-        for (int i = 0; i < z1; ++i) sp.push (buf[(size_t) (s1 + i)]); for (int i = 0; i < z2; ++i) sp.push (buf[(size_t) (s2 + i)]); f.finishedRead (z1 + z2); };
-    pull (proc.preFifo, proc.preBuf, specPre); pull (proc.postFifo, proc.postBuf, specPost);
-    if (analyzerMode == 1 || analyzerMode == 3) specPre.compute (0.6f);
-    if (analyzerMode == 2 || analyzerMode == 3) specPost.compute (0.6f);
+        for (int i = 0; i < z1; ++i) sp.push (bl[(size_t) (s1 + i)], br[(size_t) (s1 + i)]); for (int i = 0; i < z2; ++i) sp.push (bl[(size_t) (s2 + i)], br[(size_t) (s2 + i)]); f.finishedRead (z1 + z2); };
+    pull (proc.preFifo, proc.preBuf, proc.preBufR, specPre); pull (proc.postFifo, proc.postBuf, proc.postBufR, specPost);
+    // misma caida que TIT METER con Release 1000 ms (17 dB/s)
+    if (analyzerMode == 1 || analyzerMode == 3) specPre.update (17.f / 30.f);
+    if (analyzerMode == 2 || analyzerMode == 3) specPost.update (17.f / 30.f);
     for (int s = 0; s < kMaxUserBands; ++s) grSmooth[s] += 0.35f * (proc.grDb[s].load() - grSmooth[s]);
     if (selected >= 0 && ! on (selected)) selectBand (-1);
     for (int o = 0; o < kMaxUserBands; ++o) if (multi[o] && ! on (o)) multi[o] = false;
@@ -673,21 +676,21 @@ void TitMbEditor::resized()
 // ---- dibujo
 void TitMbEditor::drawAnalyzer (juce::Graphics& g, const juce::Rectangle<float>& d)
 {
-    auto draw = [&] (Spectrum& sp, juce::Colour c, bool fill) {
+    auto draw = [&] (titspec::StereoSpectrum& sp, juce::Colour c, bool fill) {
         const int nb = sp.numBars(); if (nb < 2) return;
         if (! fftMode)
         {
             for (int b = 0; b < nb; ++b)
             {
-                const float x0 = freqToX (sp.edges[(size_t) b]), x1 = freqToX (sp.edges[(size_t) b + 1]); if (x1 <= x0 + 0.5f) continue;
-                const float y = dbToY (sp.smooth[(size_t) b]); g.setColour (c.withAlpha (fill ? 0.35f : 0.55f));
+                const float x0 = freqToX (sp.edges()[(size_t) b]), x1 = freqToX (sp.edges()[(size_t) b + 1]); if (x1 <= x0 + 0.5f) continue;
+                const float y = dbToY (sp.smooth()[(size_t) b]); g.setColour (c.withAlpha (fill ? 0.35f : 0.55f));
                 if (fill) g.fillRect (x0 + 0.5f, y, x1 - x0 - 1.f, d.getBottom() - y); else g.drawRect (x0 + 0.5f, y, x1 - x0 - 1.f, 1.5f);
             }
         }
         else
         {
             juce::Path p; bool first = true;
-            for (int b = 0; b < nb; ++b) { const float x = freqToX (std::sqrt (sp.edges[(size_t) b] * sp.edges[(size_t) b + 1])), y = dbToY (sp.smooth[(size_t) b]); if (first) { p.startNewSubPath (x, y); first = false; } else p.lineTo (x, y); }
+            for (int b = 0; b < nb; ++b) { const float x = freqToX (std::sqrt (sp.edges()[(size_t) b] * sp.edges()[(size_t) b + 1])), y = dbToY (sp.smooth()[(size_t) b]); if (first) { p.startNewSubPath (x, y); first = false; } else p.lineTo (x, y); }
             if (fill) { juce::Path f (p); f.lineTo (freqToX (20000.0), d.getBottom()); f.lineTo (freqToX (20.0), d.getBottom()); f.closeSubPath(); g.setColour (c.withAlpha (0.28f)); g.fillPath (f); }
             g.setColour (c.withAlpha (fill ? 0.8f : 0.6f)); g.strokePath (p, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
         }

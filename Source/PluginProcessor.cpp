@@ -207,10 +207,10 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     Params p; int segToSlot[kMaxBands]; const int ns = buildEngineParams (p, segToSlot);
 
-    // analizador: entrada (pre) en mono
+    // analizador: entrada (pre), canales L y R por separado (como TIT METER)
     { int s1, z1, s2, z2; preFifo.prepareToWrite (n, s1, z1, s2, z2);
-      for (int i = 0; i < z1; ++i) preBuf[(size_t) (s1 + i)] = 0.5f * (L[i] + R[i]);
-      for (int i = 0; i < z2; ++i) preBuf[(size_t) (s2 + i)] = 0.5f * (L[z1 + i] + R[z1 + i]);
+      for (int i = 0; i < z1; ++i) { preBuf[(size_t) (s1 + i)] = L[i]; preBufR[(size_t) (s1 + i)] = R[i]; }
+      for (int i = 0; i < z2; ++i) { preBuf[(size_t) (s2 + i)] = L[z1 + i]; preBufR[(size_t) (s2 + i)] = R[z1 + i]; }
       preFifo.finishedWrite (z1 + z2); }
     float pin = 0.f; for (int i = 0; i < n; ++i) pin = juce::jmax (pin, std::abs (L[i]), std::abs (R[i]));
     peakIn = juce::jmax (pin, peakIn * 0.9f); inPeakDb = juce::Decibels::gainToDecibels (peakIn, -120.f);
@@ -263,8 +263,8 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     else { if (lastLatency != 0) { lastLatency = 0; setLatencySamples (0); } for (auto& g : grDb) g = 0.f; }
 
     { int s1, z1, s2, z2; postFifo.prepareToWrite (n, s1, z1, s2, z2);
-      for (int i = 0; i < z1; ++i) postBuf[(size_t) (s1 + i)] = 0.5f * (L[i] + R[i]);
-      for (int i = 0; i < z2; ++i) postBuf[(size_t) (s2 + i)] = 0.5f * (L[z1 + i] + R[z1 + i]);
+      for (int i = 0; i < z1; ++i) { postBuf[(size_t) (s1 + i)] = L[i]; postBufR[(size_t) (s1 + i)] = R[i]; }
+      for (int i = 0; i < z2; ++i) { postBuf[(size_t) (s2 + i)] = L[z1 + i]; postBufR[(size_t) (s2 + i)] = R[z1 + i]; }
       postFifo.finishedWrite (z1 + z2); }
     float po = 0.f; for (int i = 0; i < n; ++i) po = juce::jmax (po, std::abs (L[i]), std::abs (R[i]));
     peakOut = juce::jmax (po, peakOut * 0.9f); outPeakDb = juce::Decibels::gainToDecibels (peakOut, -120.f);

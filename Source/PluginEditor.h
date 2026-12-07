@@ -1,6 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
-#include "Spectrum.h"
+#include "TitSpectrum.h"
 
 // Aspecto de los mandos
 struct MbLook : public juce::LookAndFeel_V4
@@ -92,7 +92,7 @@ private:
 
     TitMbProcessor& proc; MbLook look;
     juce::Image bg;
-    titmb::Spectrum specPre, specPost; double specSr = 0;
+    titspec::StereoSpectrum specPre, specPost; double specSr = 0;
     ControlPanel panel;
     juce::TextButton bPreset, bAB, bCopy, bUndo, bRedo, bSettings, bAnalyzer, bLook, bSlope, bAuto, bScale, bPhase, bOs;
     juce::Slider sWet, sOut; juce::Label lWet, lOut;
