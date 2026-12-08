@@ -733,7 +733,7 @@ void TitMbEditor::paint (juce::Graphics& g)
     for (int i = -3; i <= 3; ++i)   // 3 pasos por lado: con +/-3 dB las lineas caen en 1, 2 y 3 dB exactos (y en cualquier otra escala tambien salen enteros)
     { const double v = i * gScale / 3.0; const float y = gainToY (v); g.setColour (juce::Colour (0x18ffffff)); g.drawHorizontalLine ((int) y, d.getX(), d.getRight());
       dbText (g, (v > 0 ? "+" : "") + juce::String ((int) std::lround (v)), (int) d.getRight() - 90, (int) y - 7, 32, 14); }
-    for (int db = 0; db >= -100; db -= 10) dbText (g, juce::String (db), (int) d.getRight() - 38, (int) dbToY (db) - 7, 34, 14);
+    for (int db = 0; db >= -100; db -= 10) dbText (g, juce::String (db), (int) d.getX() + 2, (int) dbToY (db) - 7, 30, 14);
 
     drawAnalyzer (g, d);
 
