@@ -37,6 +37,7 @@ public:
 private:
     struct Knob { juce::Slider s; juce::Label title; };
     juce::String id (const char* n) const { return bandId (slot, n); }
+    double relFloor() const;   // release minimo real de la banda (suelo anti-distorsion en graves)
     void setupSlider (juce::Slider& s, const char* param, const juce::String& suffix = {});
     void setupButton (juce::TextButton& b, const juce::String& txt, std::function<void()> cb);
     void setP (const char* n, float v) { proc.setParam (id (n), v); }

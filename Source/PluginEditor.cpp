@@ -16,7 +16,9 @@ ControlPanel::ControlPanel (TitMbProcessor& p, TitMbEditor& e) : proc (p), ed (e
         s.setSliderStyle (juce::Slider::LinearHorizontal); setupSlider (s, param, suffix); s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 62, 18); };
     knob (thr, "thr", " dB"); knob (range, "range", " dB"); knob (att, "att", " ms"); knob (rel, "rel", " ms");
     auto msText = [] (double v) { return v < 0.1 ? juce::String (v, 3) : v < 1.0 ? juce::String (v, 2) : v < 10.0 ? juce::String (v, 1) : juce::String (juce::roundToInt (v)); };
-    att.textFromValueFunction = msText; rel.textFromValueFunction = msText; knob (gain, "gain", " dB");
+    att.textFromValueFunction = msText; rel.textFromValueFunction = msText;
+    // el release que se ve es el real: nunca por debajo del suelo de la banda (800 ms / frecuencia central)
+    rel.onValueChange = [this] { if (updating) return; const double fl = relFloor(); if (rel.getValue() < fl) { updating = true; rel.setValue (fl, juce::dontSendNotification); updating = false; } setP ("rel", (float) std::max (rel.getValue(), fl)); }; knob (gain, "gain", " dB");
     lin (ratio, "ratio", ":1"); ratio.textFromValueFunction = [] (double v) { return v >= 99.9 ? juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x9e")) : juce::String (v, 2); }; lin (knee, "knee", " dB"); lin (look_, "look", " ms");
     lin (link, "link", " %"); lin (schp, "schp", " Hz"); lin (sclp, "sclp", " Hz"); lin (freef, "freef", " Hz"); lin (freeq, "freeq", "");
     auto lab = [this] (juce::Label& l, const char* t) { l.setText (t, juce::dontSendNotification); l.setJustificationType (juce::Justification::centred); l.setFont (juce::FontOptions (11.f, juce::Font::bold)); l.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0)); l.setInterceptsMouseClicks (false, false); addAndMakeVisible (l); };
@@ -61,11 +63,17 @@ void ControlPanel::setupButton (juce::TextButton& b, const juce::String& txt, st
     addAndMakeVisible (b);
 }
 
+double ControlPanel::relFloor() const
+{   // mismo calculo que el motor: 800 / frecuencia central geometrica de la banda (minimo 20 Hz)
+    const double fl = std::max (20.0, (double) proc.getParam (id ("lo"))), fh = std::max (fl, (double) proc.getParam (id ("hi")));
+    return 800.0 / std::max (20.0, std::sqrt (fl * fh));
+}
+
 void ControlPanel::refresh()
 {
     updating = true;
     auto sv = [this] (juce::Slider& s, const char* n) { if (! s.isMouseButtonDown()) s.setValue (proc.getParam (id (n)), juce::dontSendNotification); };
-    sv (thr, "thr"); sv (range, "range"); sv (att, "att"); sv (rel, "rel"); sv (gain, "gain"); sv (ratio, "ratio"); sv (knee, "knee"); sv (look_, "look");
+    sv (thr, "thr"); sv (range, "range"); sv (att, "att"); if (! rel.isMouseButtonDown()) rel.setValue (std::max ((double) proc.getParam (id ("rel")), relFloor()), juce::dontSendNotification); sv (gain, "gain"); sv (ratio, "ratio"); sv (knee, "knee"); sv (look_, "look");
     sv (link, "link"); sv (schp, "schp"); sv (sclp, "sclp"); sv (freef, "freef"); sv (freeq, "freeq");
     const int t = (int) proc.getParam (id ("type")), ch = (int) proc.getParam (id ("ch")); const bool fr = proc.getParam (id ("free")) > 0.5f, ext = proc.getParam (id ("sc")) > 0.5f;
     const auto acc = look.accent;
