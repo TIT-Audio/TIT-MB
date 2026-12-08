@@ -73,7 +73,13 @@ void ControlPanel::refresh()
 {
     updating = true;
     auto sv = [this] (juce::Slider& s, const char* n) { if (! s.isMouseButtonDown()) s.setValue (proc.getParam (id (n)), juce::dontSendNotification); };
-    sv (thr, "thr"); sv (range, "range"); sv (att, "att"); if (! rel.isMouseButtonDown()) rel.setValue (std::max ((double) proc.getParam (id ("rel")), relFloor()), juce::dontSendNotification); sv (gain, "gain"); sv (ratio, "ratio"); sv (knee, "knee"); sv (look_, "look");
+    sv (thr, "thr"); sv (range, "range"); sv (att, "att"); if (! rel.isMouseButtonDown())
+    {   // el minimo del mando es el suelo de la banda: con el suelo puesto la ruleta queda abajo del todo y el numero muestra el minimo real
+        const double fl = std::max (1.0, relFloor());
+        if (auto* pr = proc.apvts.getParameter (bandId (0, "rel")))
+        { auto r = pr->getNormalisableRange(); rel.setNormalisableRange (juce::NormalisableRange<double> (fl, r.end, r.interval, r.skew)); }
+        rel.setValue (std::max ((double) proc.getParam (id ("rel")), fl), juce::dontSendNotification);
+    } sv (gain, "gain"); sv (ratio, "ratio"); sv (knee, "knee"); sv (look_, "look");
     sv (link, "link"); sv (schp, "schp"); sv (sclp, "sclp"); sv (freef, "freef"); sv (freeq, "freeq");
     const int t = (int) proc.getParam (id ("type")), ch = (int) proc.getParam (id ("ch")); const bool fr = proc.getParam (id ("free")) > 0.5f, ext = proc.getParam (id ("sc")) > 0.5f;
     const auto acc = look.accent;
