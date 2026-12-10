@@ -12,12 +12,29 @@ Compresor/expansor multibanda gratuito (VST3 / AU) de la suite TIT Audio. Licenc
 - Proceso interno en 64 bits. Sin bandas, el plugin deja pasar la señal sin tocarla.
 
 ## Ataque y release
-Los dos mandos van en milisegundos:
-- **Ataque:** de 0,1 ms a 500 ms (por defecto 20 ms).
-- **Release:** de 1 ms a 2500 ms (por defecto 5 ms).
-- El recorrido del mando es casi logarítmico: los valores cortos tienen mucho recorrido.
+Los dos mandos van de 0 a 100 %. Por dentro cada uno equivale a un tiempo en milisegundos (los proyectos guardados con tiempos en ms siguen sonando igual):
+- **Ataque:** 0 % = 0,1 ms (casi instantáneo), 100 % = 500 ms. Por defecto 59 % (20 ms).
+- **Release:** 0 % = 1 ms (casi instantáneo), 100 % = 2500 ms. Por defecto 32 % (5 ms).
 
-**Suelo del release en graves.** Un release muy corto en una banda de graves modula la onda y distorsiona. Por eso el release real de una banda no baja de unos 800 ms divididos por la frecuencia central de la banda (por ejemplo, una banda de 20 a 150 Hz no baja de unos 15 ms, aunque el mando marque menos; una de 100 a 400 Hz, de unos 4 ms). Por encima de 1 kHz el suelo es de menos de 1 ms y no se nota. El mando sigue mostrando el valor que pusiste. El ataque no tiene suelo por frecuencia.
+El recorrido del mando es casi logarítmico: la primera parte del giro (hasta un 30 %) cubre los tiempos muy cortos y el grueso de los milisegundos útiles está entre el 30 % y el 100 %. Tabla de equivalencias:
+
+| Mando | Ataque | Release |
+|---:|---:|---:|
+| 0 % | 0,1 ms | 1 ms |
+| 10 % | 0,1 ms | 1,01 ms |
+| 20 % | 0,13 ms | 1,28 ms |
+| 30 % | 0,41 ms | 3,78 ms |
+| 40 % | 1,91 ms | 15 ms |
+| 50 % | 7,21 ms | 51 ms |
+| 60 % | 22 ms | 140 ms |
+| 70 % | 56 ms | 334 ms |
+| 80 % | 127 ms | 709 ms |
+| 90 % | 262 ms | 1379 ms |
+| 100 % | 500 ms | 2500 ms |
+
+El ataque marca lo rápido que empieza a actuar la banda cuando la señal pasa el threshold (bajo = coge los transitorios, alto = los deja pasar). El release marca lo rápido que suelta cuando la señal vuelve a bajar (bajo = bombeo y más densidad, alto = más suave). El botón **A** (auto release) hace que el release se adapte solo: rápido tras golpes cortos y lento si la acción se mantiene; con A activo el mando de release se atenúa porque no se usa.
+
+**Suelo del release en graves (para evitar distorsión).** Un release muy corto en una banda de graves sigue la propia onda de la señal y la deforma, y eso se oye como distorsión. Para evitarlo, el release real de una banda no baja de unos 800 ms divididos por la frecuencia central de la banda (por ejemplo, una banda de 20 a 150 Hz no baja de unos 15 ms, que son aproximadamente el 40 % del mando; una de 100 a 400 Hz, de unos 4 ms, el 30 %). Por encima de 1 kHz el suelo es de menos de 1 ms y no se nota. El mando de release no baja del suelo de la banda y muestra el mínimo real. El ataque no tiene suelo por frecuencia.
 
 ## Colores
 Por defecto por orden de creación: roja, azul, verde, violeta, naranja y rosa. En Ajustes se pueden cambiar los colores y también asignarlos por rango de frecuencia.
