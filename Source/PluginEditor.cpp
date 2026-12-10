@@ -2,6 +2,8 @@
 #include "BinaryData.h"
 
 using namespace titmb;
+static bool isEn() { return TitMbProcessor::settingInt ("lang", 1) == 1; }   // idioma: 0 espanol, 1 English (por defecto)
+static juce::String tr (const char* es, const char* en) { return juce::String::fromUTF8 (isEn() ? en : es); }
 static const char* kSlotParams[] = { "on", "lo", "hi", "type", "thr", "range", "ratio", "knee", "att", "rel", "arel", "gain", "mute", "solo", "byp", "ch", "link", "sc", "schp", "sclp", "free", "freef", "freeq", "look" };
 static const juce::Colour kOrange (0xffe8a530);
 
@@ -37,7 +39,7 @@ ControlPanel::ControlPanel (TitMbProcessor& p, TitMbEditor& e) : proc (p), ed (e
     setupButton (bAudition, "AUDITION", [this] { const bool on = (int) proc.getParam ("audition") == slot + 1; proc.setParam ("audition", on ? 0.f : (float) (slot + 1)); refresh(); });
     setupButton (bExpert, "EXPERT", [this] { expertOn = ! expertOn; refresh(); if (onLayoutChange) onLayoutChange(); });
     setupButton (bClose, "X", [this] { if (onClose) onClose(); });
-    setupButton (bDelete, "D", [this] { if (onDelete) onDelete(); }); bDelete.setTooltip ("Eliminar banda");
+    setupButton (bDelete, "D", [this] { if (onDelete) onDelete(); }); bDelete.setTooltip (tr ("Eliminar banda", "Delete band"));
     setupButton (bPower, "ON", [this] { ed.beginEdit(); setP ("byp", proc.getParam (id ("byp")) > 0.5f ? 0.f : 1.f); });
     setupButton (bSt, "ST", [this] { ed.beginEdit(); setP ("ch", 0.f); });
     setupButton (bL, "L", [this] { ed.beginEdit(); setP ("ch", 1.f); });
@@ -161,7 +163,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
         s.onValueChange = [this, &s, param] { proc.setParam (param, (float) s.getValue()); };
         l.setText (name, juce::dontSendNotification); l.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0)); l.setFont (juce::FontOptions (12.f));
         addAndMakeVisible (s); addAndMakeVisible (l); };
-    sl (sWet, lWet, "drywet", "Dry/Wet", " %"); sl (sOut, lOut, "outgain", "Salida", " dB");
+    sl (sWet, lWet, "drywet", "Dry/Wet", " %"); sl (sOut, lOut, "outgain", tr ("Salida", "Output"), " dB");
     addChildComponent (panel); panel.setVisible (false);
     panel.onClose = [this] { selectBand (-1); };
     panel.onDelete = [this] { if (selected >= 0) deleteBand (selected); };
@@ -251,9 +253,9 @@ void TitMbEditor::layoutPanel()
 void TitMbEditor::showBandMenu (int s)
 {
     juce::PopupMenu m;
-    m.addItem (1, "Eliminar banda"); m.addItem (2, "Bypass de la banda", true, proc.getParam (bandId (s, "byp")) > 0.5f);
+    m.addItem (1, tr ("Eliminar banda", "Delete band")); m.addItem (2, tr ("Bypass de la banda", "Bypass band"), true, proc.getParam (bandId (s, "byp")) > 0.5f);
     m.addItem (3, "Solo", true, proc.getParam (bandId (s, "solo")) > 0.5f); m.addItem (4, "Mute", true, proc.getParam (bandId (s, "mute")) > 0.5f);
-    m.addItem (5, "Restablecer controles");
+    m.addItem (5, tr ("Restablecer controles", "Reset controls"));
     m.showMenuAsync ({}, [this, s] (int r) {
         if (r == 1) deleteBand (s);
         else if (r >= 2 && r <= 4) { static const char* n[3] = { "byp", "solo", "mute" }; proc.pushUndo(); proc.setParam (bandId (s, n[r - 2]), proc.getParam (bandId (s, n[r - 2])) > 0.5f ? 0.f : 1.f); }
@@ -266,14 +268,14 @@ void TitMbEditor::showPresetMenu()
 {
     juce::PopupMenu m; auto list = proc.listPresets();
     for (int i = 0; i < list.size(); ++i) m.addItem (1 + i, list[i], true, list[i] == presetName);
-    m.addSeparator(); m.addItem (900, "Guardar como..."); m.addItem (901, "Nuevo (sin bandas)");
+    m.addSeparator(); m.addItem (900, tr ("Guardar como...", "Save as...")); m.addItem (901, tr ("Nuevo (sin bandas)", "New (no bands)"));
     m.showMenuAsync ({}, [this, list] (int r) {
         if (r >= 1 && r <= list.size()) { proc.pushUndo(); if (proc.loadPreset (list[r - 1])) presetName = list[r - 1]; }
         else if (r == 901) { proc.pushUndo(); for (int s = 0; s < kMaxUserBands; ++s) resetSlot (proc, s); presetName = {}; selectBand (-1); }
         else if (r == 900)
         {
-            auto* w = new juce::AlertWindow ("Guardar preset", "Nombre del preset:", juce::MessageBoxIconType::NoIcon);
-            w->addTextEditor ("n", presetName); w->addButton ("Guardar", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            auto* w = new juce::AlertWindow (tr ("Guardar preset", "Save preset"), tr ("Nombre del preset:", "Preset name:"), juce::MessageBoxIconType::NoIcon);
+            w->addTextEditor ("n", presetName); w->addButton (tr ("Guardar", "Save"), 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton (tr ("Cancelar", "Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
             juce::Component::SafePointer<TitMbEditor> sp (this);
             w->enterModalState (true, juce::ModalCallbackFunction::create ([sp, w] (int res) { if (res == 1 && sp != nullptr) { auto n = w->getTextEditorContents ("n").trim(); if (sp->proc.savePreset (n)) sp->presetName = n; } }), true);
         }
@@ -281,24 +283,25 @@ void TitMbEditor::showPresetMenu()
 }
 void TitMbEditor::showCopyMenu()
 {
-    juce::PopupMenu m; m.addItem (1, juce::String ("Copiar ") + (proc.currentAB() == 0 ? "A a B" : "B a A")); m.addItem (2, "Copiar al portapapeles (otra instancia)"); m.addItem (3, "Pegar del portapapeles");
+    juce::PopupMenu m; m.addItem (1, tr ("Copiar ", "Copy ") + (proc.currentAB() == 0 ? tr ("A a B", "A to B") : tr ("B a A", "B to A"))); m.addItem (2, tr ("Copiar al portapapeles (otra instancia)", "Copy to clipboard (other instance)")); m.addItem (3, tr ("Pegar del portapapeles", "Paste from clipboard"));
     m.showMenuAsync ({}, [this] (int r) { if (r == 1) proc.copyToOther(); else if (r == 2) proc.copyToClipboard(); else if (r == 3) proc.pasteFromClipboard(); });
 }
 void TitMbEditor::showSettings()
 {
     juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 1);
-    { juce::PopupMenu s; s.addItem (1, "v1 (clasico)", true, bgv == 1); s.addItem (2, "v2 (neon)", true, bgv == 2); m.addSubMenu ("Fondo", s); }
-    { juce::PopupMenu s; s.addItem (40, "Barritas (RTA)", true, ! fftMode); s.addItem (41, "FFT (curva)", true, fftMode); m.addSubMenu ("Analizador", s); }
-    {   juce::PopupMenu s; s.addItem (10, "Por orden de creacion", true, colMode == 0); s.addItem (11, "Por rango de frecuencia", true, colMode == 1);
-        s.addItem (12, "Elegir colores y rangos..."); s.addItem (13, "Restablecer colores"); m.addSubMenu ("Colores de las bandas", s); }
-    { juce::PopupMenu s; const int as = TitMbProcessor::settingInt ("autoscale", 0); s.addItem (30, "Fija (por defecto)", true, as == 0); s.addItem (31, "Crece sola al arrastrar", true, as == 1); m.addSubMenu ("Escala de dB al subir el rango", s); }
-    {   juce::PopupMenu s; const int ag = TitMbProcessor::settingInt ("autogain", 0); s.addItem (20, "Autogain apagado", true, ag == 0); s.addItem (21, "Autogain encendido", true, ag == 1);
-        juce::PopupMenu o; const int curOs = TitMbProcessor::settingInt ("defOs", 1); static const char* osn[4] = { "Sin sobremuestreo", "x2", "x4", "x8" };
-        for (int i = 0; i < 4; ++i) o.addItem (50 + i, juce::String (osn[i]) + (i == 1 ? "  (por defecto)" : ""), true, curOs == i);
-        s.addSubMenu ("Sobremuestreo", o);
-        juce::PopupMenu p; p.addItem (22, "Usar el preset actual" + (presetName.isNotEmpty() ? juce::String (" (") + presetName + ")" : juce::String()), presetName.isNotEmpty());
-        p.addItem (23, "Ninguno (arranca sin bandas)", true, TitMbProcessor::settingStr ("startupPreset", "").isEmpty());
-        s.addSubMenu ("Preset de arranque", p); m.addSubMenu ("Al arrancar (instancias nuevas)", s); }
+    { juce::PopupMenu s; s.addItem (1, tr ("v1 (clasico)", "v1 (classic)"), true, bgv == 1); s.addItem (2, "v2 (neon)", true, bgv == 2); m.addSubMenu (tr ("Fondo", "Background"), s); }
+    { juce::PopupMenu s; s.addItem (40, tr ("Barritas (RTA)", "Bars (RTA)"), true, ! fftMode); s.addItem (41, tr ("FFT (curva)", "FFT (curve)"), true, fftMode); m.addSubMenu (tr ("Analizador", "Analyzer"), s); }
+    {   juce::PopupMenu s; s.addItem (10, tr ("Por orden de creacion", "By creation order"), true, colMode == 0); s.addItem (11, tr ("Por rango de frecuencia", "By frequency range"), true, colMode == 1);
+        s.addItem (12, tr ("Elegir colores y rangos...", "Choose colours and ranges...")); s.addItem (13, tr ("Restablecer colores", "Reset colours")); m.addSubMenu (tr ("Colores de las bandas", "Band colours"), s); }
+    { juce::PopupMenu s; const int as = TitMbProcessor::settingInt ("autoscale", 0); s.addItem (30, tr ("Fija (por defecto)", "Fixed (default)"), true, as == 0); s.addItem (31, tr ("Crece sola al arrastrar", "Grows by itself when dragging"), true, as == 1); m.addSubMenu (tr ("Escala de dB al subir el rango", "dB scale when raising the range"), s); }
+    {   juce::PopupMenu s; const int ag = TitMbProcessor::settingInt ("autogain", 0); s.addItem (20, tr ("Autogain apagado", "Autogain off"), true, ag == 0); s.addItem (21, tr ("Autogain encendido", "Autogain on"), true, ag == 1);
+        juce::PopupMenu o; const int curOs = TitMbProcessor::settingInt ("defOs", 1); static const char* osn[4] = { tr ("Sin sobremuestreo", "No oversampling"), "x2", "x4", "x8" }; static const char* osnEn[4] = { "No oversampling", "x2", "x4", "x8" };
+        for (int i = 0; i < 4; ++i) o.addItem (50 + i, tr (osn[i], osnEn[i]) + (i == 1 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, curOs == i);
+        s.addSubMenu (tr ("Sobremuestreo", "Oversampling"), o);
+        juce::PopupMenu p; p.addItem (22, tr ("Usar el preset actual", "Use the current preset") + (presetName.isNotEmpty() ? juce::String (" (") + presetName + ")" : juce::String()), presetName.isNotEmpty());
+        p.addItem (23, tr ("Ninguno (arranca sin bandas)", "None (starts with no bands)"), true, TitMbProcessor::settingStr ("startupPreset", "").isEmpty());
+        s.addSubMenu (tr ("Preset de arranque", "Startup preset"), p); m.addSubMenu (tr ("Al arrancar (instancias nuevas)", "On startup (new instances)"), s); }
+    { juce::PopupMenu s; s.addItem (60, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, ! isEn()); s.addItem (61, "English", true, isEn()); m.addSubMenu (tr ("Idioma", "Language"), s); }
     m.showMenuAsync ({}, [this] (int r)
     {
         if (r == 1 || r == 2) { TitMbProcessor::setSettingInt ("background", r); loadBackground(); }
@@ -307,6 +310,7 @@ void TitMbEditor::showSettings()
         else if (r == 13) { for (int i = 1; i <= 6; ++i) { TitMbProcessor::setSettingStr ("col" + juce::String (i), ""); TitMbProcessor::setSettingStr ("rng" + juce::String (i), ""); } reloadColours(); }
         else if (r == 30 || r == 31) TitMbProcessor::setSettingInt ("autoscale", r - 30);
         else if (r == 20 || r == 21) TitMbProcessor::setSettingInt ("autogain", r - 20);
+        else if (r == 60 || r == 61) { TitMbProcessor::setSettingInt ("lang", r - 60); repaint(); }
         else if (r >= 50 && r < 54) TitMbProcessor::setSettingInt ("defOs", r - 50);
         else if (r == 22) TitMbProcessor::setSettingStr ("startupPreset", presetName);
         else if (r == 23) TitMbProcessor::setSettingStr ("startupPreset", "");
@@ -323,11 +327,11 @@ void TitMbEditor::showSettings()
                 {
                     for (int i = 0; i < kMaxUserBands; ++i)
                     {
-                        name[i].setText ("Banda " + juce::String (i + 1) + " (creada " + juce::String (i + 1) + "a)", juce::dontSendNotification); addAndMakeVisible (name[i]);
+                        name[i].setText (tr ("Banda ", "Band ") + juce::String (i + 1) + tr (" (creada ", " (created ") + juce::String (i + 1) + tr ("a)", "th)"), juce::dontSendNotification); addAndMakeVisible (name[i]);
                         sw[i].onClick = [this, i] { pick (i, false); }; addAndMakeVisible (sw[i]);
                         rs[i].onClick = [this, i] { pick (i, true); }; addAndMakeVisible (rs[i]);
                         for (auto* t : { &from[i], &to[i] }) { t->setInputRestrictions (6, "0123456789."); t->onFocusLost = [this, i] { saveRange (i); }; t->onReturnKey = [this, i] { saveRange (i); }; addAndMakeVisible (*t); }
-                        hdr.setText ("Color de la banda            Rango: desde (Hz)   hasta (Hz)   color", juce::dontSendNotification); addAndMakeVisible (hdr); load (i);
+                        hdr.setText (tr ("Color de la banda            Rango: desde (Hz)   hasta (Hz)   color", "Band colour            Range: from (Hz)   to (Hz)   colour"), juce::dontSendNotification); addAndMakeVisible (hdr); load (i);
                     }
                     setSize (560, 40 + 34 * kMaxUserBands);
                 }
@@ -499,7 +503,7 @@ void TitMbEditor::applyRangeDrag (const juce::MouseEvent& e)
             if ((int) proc.getParam (bandId (dragSlot, "type")) != nt) proc.setParam (bandId (dragSlot, "type"), (float) nt);
             const float r = (float) std::abs (sg); proc.setParam (bandId (dragSlot, "range"), r);
             if (TitMbProcessor::settingInt ("autoscale", 0) == 1) { static const double sc[6] = { 3, 6, 12, 18, 24, 36 }; for (double v : sc) if (v >= r) { if (v > gScale) gScale = v; break; } }
-            tipText = "Band " + juce::String (dragSlot + 1) + " Range " + (sg > 0 ? "+" : "") + juce::String ((float) sg, 2) + " dB"; tipX = freqToX (std::sqrt (lo (dragSlot) * hi (dragSlot)));
+            tipText = tr ("Banda ", "Band ") + juce::String (dragSlot + 1) + tr (" Rango ", " Range ") + (sg > 0 ? "+" : "") + juce::String ((float) sg, 2) + " dB"; tipX = freqToX (std::sqrt (lo (dragSlot) * hi (dragSlot)));
 }
 
 void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
@@ -522,7 +526,7 @@ void TitMbEditor::mouseDrag (const juce::MouseEvent& e)
         else { const double lo0 = freeFc0 / h0, hi = juce::jlimit (lo0 * 1.07, 20000.0, fx); fc = std::sqrt (lo0 * hi); bw = std::log2 (hi / lo0); }
         bw = juce::jlimit (0.1, 10.0, bw); proc.setParam (bandId (dragSlot, "freef"), (float) fc); proc.setParam (bandId (dragSlot, "freeq"), (float) (1.0 / bw));
         const double h = std::pow (2.0, 0.5 * bw); const bool lowEnd = drag == FreeLo;
-        tipText = "Band " + juce::String (dragSlot + 1) + " Side Chain " + (drag == FreeMove ? "Frequency " + juce::String (fc, 1) : (lowEnd ? "Low Frequency " + juce::String (fc / h, 1) : "High Frequency " + juce::String (fc * h, 1))) + " Hz";
+        tipText = tr ("Banda ", "Band ") + juce::String (dragSlot + 1) + tr (" Side Chain ", " Side Chain ") + (drag == FreeMove ? tr ("Frecuencia ", "Frequency ") + juce::String (fc, 1) : (lowEnd ? tr ("Frecuencia baja ", "Low Frequency ") + juce::String (fc / h, 1) : tr ("Frecuencia alta ", "High Frequency ") + juce::String (fc * h, 1))) + " Hz";
         tipX = freqToX (lowEnd ? fc / h : fc * h); layoutPanel(); repaint(); return;
     }
     applyDrag (&e, e.position.x, -1.0);
@@ -560,7 +564,7 @@ void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
         double f = forceF > 0 ? forceF : xToFreq (x); if (forceF <= 0 && std::abs (freqToX (20.0) - x) < 6.f) f = 20.0;
         f = std::max (minE, std::min (dragHi0 / 1.12, f)); proc.setParam (key ("lo"), (float) f);
         pushChain (below, f, tchBelow, true);
-        tipText = "Band " + juce::String (dragSlot + 1) + " Low Crossover " + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
+        tipText = tr ("Banda ", "Band ") + juce::String (dragSlot + 1) + tr (" Cruce bajo ", " Low Crossover ") + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
         layoutPanel();
     }
     else if (drag == EdgeHi)
@@ -568,7 +572,7 @@ void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
         double f = forceF > 0 ? forceF : xToFreq (x); if (forceF <= 0 && std::abs (freqToX (20000.0) - x) < 6.f) f = 20000.0;
         f = std::min (maxE, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f);
         pushChain (above, f, tchAbove, false);
-        tipText = "Band " + juce::String (dragSlot + 1) + " High Crossover " + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
+        tipText = tr ("Banda ", "Band ") + juce::String (dragSlot + 1) + tr (" Cruce alto ", " High Crossover ") + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
         layoutPanel();
     }
 }
@@ -665,12 +669,13 @@ void TitMbEditor::timerCallback()
     const float target = selected >= 0 ? 1.f : 0.f; const float old = panelAnim; panelAnim += (target - panelAnim) * 0.35f; if (std::abs (target - panelAnim) < 0.01f) panelAnim = target;
     if (panelAnim != old) layoutPanel();
     panel.setVisible (panelAnim > 0.01f); if (panel.isVisible() && selected >= 0) panel.refresh();
+    bSettings.setButtonText (tr ("Ajustes", "Settings")); lOut.setText (tr ("Salida", "Output"), juce::dontSendNotification);
     bAB.setButtonText (proc.currentAB() == 0 ? "A" : "B"); bUndo.setEnabled (proc.canUndo()); bRedo.setEnabled (proc.canRedo());
     bPreset.setButtonText (presetName.isNotEmpty() ? presetName : "Preset"); { juce::Font f (juce::FontOptions (13.f)); bPreset.setSize (juce::jlimit (50, 150, juce::GlyphArrangement::getStringWidthInt (f, bPreset.getButtonText()) + 18), 26); }
-    static const char* an[4] = { "Off", "Pre", "Post", "Pre+Post" }; bAnalyzer.setButtonText (juce::String ("Analizador: ") + an[analyzerMode]);
-    { static const char* os[4] = { "Sobremuestreo: no", "Sobremuestreo x2", "Sobremuestreo x4", "Sobremuestreo x8" }; bOs.setButtonText (os[juce::jlimit (0, 3, (int) proc.getParam ("os"))]); }
-    { static const char* ph[3] = { "Fase: optimizada", "Fase: lineal", "Fase: minima" }; bPhase.setButtonText (ph[juce::jlimit (0, 2, (int) proc.getParam ("phase"))]); }
-    bSlope.setButtonText (juce::String ("Pendiente ") + juce::String ((double) proc.getParam ("slope"), 1) + " dB/oct");
+    static const char* an[4] = { "Off", "Pre", "Post", "Pre+Post" }; bAnalyzer.setButtonText (tr ("Analizador: ", "Analyzer: ") + an[analyzerMode]);
+    { const juce::String os[4] = { tr ("Sobremuestreo: no", "Oversampling: off"), tr ("Sobremuestreo x2", "Oversampling x2"), tr ("Sobremuestreo x4", "Oversampling x4"), tr ("Sobremuestreo x8", "Oversampling x8") }; bOs.setButtonText (os[juce::jlimit (0, 3, (int) proc.getParam ("os"))]); }
+    { const juce::String ph[3] = { tr ("Fase: optimizada", "Phase: optimised"), tr ("Fase: lineal", "Phase: linear"), tr ("Fase: minima", "Phase: minimum") }; bPhase.setButtonText (ph[juce::jlimit (0, 2, (int) proc.getParam ("phase"))]); }
+    bSlope.setButtonText (tr ("Pendiente ", "Slope ") + juce::String ((double) proc.getParam ("slope"), 1) + " dB/oct");
     bScale.setButtonText (juce::String ((int) gScale) + " dB");
     bLook.setToggleState (proc.getParam ("lookon") > 0.5f, juce::dontSendNotification); bAuto.setToggleState (proc.getParam ("autogain") > 0.5f, juce::dontSendNotification);
     if (! sWet.isMouseButtonDown()) sWet.setValue (proc.getParam ("drywet"), juce::dontSendNotification);
@@ -812,8 +817,8 @@ void TitMbEditor::paint (juce::Graphics& g)
     {
         const juce::String slS (slopeTipIdx, 1); const double ed = slopeTipHi ? hi (slopeTipSlot) : lo (slopeTipSlot);
         int nb = -1; for (int o : activeSlots()) if (o != slopeTipSlot && std::abs ((slopeTipHi ? lo (o) : hi (o)) - ed) < 1.0) nb = o;
-        const juce::String t = nb >= 0 ? "Band " + juce::String (std::min (slopeTipSlot, nb) + 1) + "/" + juce::String (std::max (slopeTipSlot, nb) + 1) + " Slope " + slS + " dB/oct"
-                                       : "Band " + juce::String (slopeTipSlot + 1) + (slopeTipHi ? " High" : " Low") + " Slope " + slS + " dB/oct";
+        const juce::String t = nb >= 0 ? tr ("Banda ", "Band ") + juce::String (std::min (slopeTipSlot, nb) + 1) + "/" + juce::String (std::max (slopeTipSlot, nb) + 1) + tr (" Pendiente ", " Slope ") + slS + " dB/oct"
+                                       : tr ("Banda ", "Band ") + juce::String (slopeTipSlot + 1) + (slopeTipHi ? tr (" alta", " High") : tr (" baja", " Low")) + tr (" Pendiente ", " Slope ") + slS + " dB/oct";
         const float ex = freqToX (ed); juce::Rectangle<float> r (ex + 12.f, zy - 40.f, 190.f, 22.f); if (r.getRight() > d.getRight()) r.setX (ex - 202.f);
         g.setColour (juce::Colour (0xf0101014)); g.fillRoundedRectangle (r, 4.f); g.setColour (kOrange); g.drawRoundedRectangle (r, 4.f, 1.f); g.setColour (juce::Colours::white); g.drawText (t, r.toNearestInt(), juce::Justification::centred);
     }
