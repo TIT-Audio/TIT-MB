@@ -287,15 +287,18 @@ void TitMbEditor::showCopyMenu()
 void TitMbEditor::showSettings()
 {
     juce::PopupMenu m; const int bgv = TitMbProcessor::settingInt ("background", 1);
-    m.addSectionHeader ("Fondo"); m.addItem (1, "v1 (clasico)", true, bgv == 1); m.addItem (2, "v2 (neon)", true, bgv == 2);
-    m.addSectionHeader ("Analizador"); m.addItem (40, "Barritas (RTA)", true, ! fftMode); m.addItem (41, "FFT (curva)", true, fftMode);
-    m.addSectionHeader ("Colores de las bandas");
-    m.addItem (10, "Por orden de creacion", true, colMode == 0); m.addItem (11, "Por rango de frecuencia", true, colMode == 1);
-    m.addItem (12, "Elegir colores y rangos..."); m.addItem (13, "Restablecer colores");
-    m.addSectionHeader ("Escala de dB al subir el rango"); const int as = TitMbProcessor::settingInt ("autoscale", 0); m.addItem (30, "Fija (por defecto)", true, as == 0); m.addItem (31, "Crece sola al arrastrar", true, as == 1);
-    m.addSectionHeader ("Autogain al arrancar"); const int ag = TitMbProcessor::settingInt ("autogain", 0); m.addItem (20, "Apagado", true, ag == 0); m.addItem (21, "Encendido", true, ag == 1);
-    m.addSectionHeader ("Preset de arranque"); m.addItem (22, "Usar el preset actual" + (presetName.isNotEmpty() ? juce::String (" (") + presetName + ")" : juce::String()), presetName.isNotEmpty());
-    m.addItem (23, "Ninguno (arranca sin bandas)", true, TitMbProcessor::settingStr ("startupPreset", "").isEmpty());
+    { juce::PopupMenu s; s.addItem (1, "v1 (clasico)", true, bgv == 1); s.addItem (2, "v2 (neon)", true, bgv == 2); m.addSubMenu ("Fondo", s); }
+    { juce::PopupMenu s; s.addItem (40, "Barritas (RTA)", true, ! fftMode); s.addItem (41, "FFT (curva)", true, fftMode); m.addSubMenu ("Analizador", s); }
+    {   juce::PopupMenu s; s.addItem (10, "Por orden de creacion", true, colMode == 0); s.addItem (11, "Por rango de frecuencia", true, colMode == 1);
+        s.addItem (12, "Elegir colores y rangos..."); s.addItem (13, "Restablecer colores"); m.addSubMenu ("Colores de las bandas", s); }
+    { juce::PopupMenu s; const int as = TitMbProcessor::settingInt ("autoscale", 0); s.addItem (30, "Fija (por defecto)", true, as == 0); s.addItem (31, "Crece sola al arrastrar", true, as == 1); m.addSubMenu ("Escala de dB al subir el rango", s); }
+    {   juce::PopupMenu s; const int ag = TitMbProcessor::settingInt ("autogain", 0); s.addItem (20, "Autogain apagado", true, ag == 0); s.addItem (21, "Autogain encendido", true, ag == 1);
+        juce::PopupMenu o; const int curOs = TitMbProcessor::settingInt ("defOs", 1); static const char* osn[4] = { "Sin sobremuestreo", "x2", "x4", "x8" };
+        for (int i = 0; i < 4; ++i) o.addItem (50 + i, juce::String (osn[i]) + (i == 1 ? "  (por defecto)" : ""), true, curOs == i);
+        s.addSubMenu ("Sobremuestreo", o);
+        juce::PopupMenu p; p.addItem (22, "Usar el preset actual" + (presetName.isNotEmpty() ? juce::String (" (") + presetName + ")" : juce::String()), presetName.isNotEmpty());
+        p.addItem (23, "Ninguno (arranca sin bandas)", true, TitMbProcessor::settingStr ("startupPreset", "").isEmpty());
+        s.addSubMenu ("Preset de arranque", p); m.addSubMenu ("Al arrancar (instancias nuevas)", s); }
     m.showMenuAsync ({}, [this] (int r)
     {
         if (r == 1 || r == 2) { TitMbProcessor::setSettingInt ("background", r); loadBackground(); }
@@ -304,6 +307,7 @@ void TitMbEditor::showSettings()
         else if (r == 13) { for (int i = 1; i <= 6; ++i) { TitMbProcessor::setSettingStr ("col" + juce::String (i), ""); TitMbProcessor::setSettingStr ("rng" + juce::String (i), ""); } reloadColours(); }
         else if (r == 30 || r == 31) TitMbProcessor::setSettingInt ("autoscale", r - 30);
         else if (r == 20 || r == 21) TitMbProcessor::setSettingInt ("autogain", r - 20);
+        else if (r >= 50 && r < 54) TitMbProcessor::setSettingInt ("defOs", r - 50);
         else if (r == 22) TitMbProcessor::setSettingStr ("startupPreset", presetName);
         else if (r == 23) TitMbProcessor::setSettingStr ("startupPreset", "");
         else if (r == 12)
@@ -694,10 +698,11 @@ void TitMbEditor::drawAnalyzer (juce::Graphics& g, const juce::Rectangle<float>&
         const int nb = sp.numBars(); if (nb < 2) return;
         if (! fftMode)
         {
+            std::vector<float> dsm = sp.smooth(); titspec::toneSkirt (dsm);   // solo dibujo: tono puro aislado con la caida de la referencia
             for (int b = 0; b < nb; ++b)
             {
                 const float x0 = std::round (freqToX (sp.edges()[(size_t) b])), x1 = std::round (freqToX (sp.edges()[(size_t) b + 1])); if (x1 <= x0 + 1.f) continue;
-                const float y = std::round (dbToY (sp.smooth()[(size_t) b])); g.setColour (c.withAlpha (fill ? 0.35f : 0.55f));
+                const float y = std::round (dbToY (dsm[(size_t) b])); g.setColour (c.withAlpha (fill ? 0.35f : 0.55f));
                 if (fill) g.fillRect (x0, y, x1 - x0 - 1.f, d.getBottom() - y); else g.fillRect (x0, y, x1 - x0 - 1.f, 1.f);
             }
         }
