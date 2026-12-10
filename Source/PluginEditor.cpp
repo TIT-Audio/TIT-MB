@@ -28,8 +28,8 @@ ControlPanel::ControlPanel (TitMbProcessor& p, TitMbEditor& e) : proc (p), ed (e
     att.setNormalisableRange (juce::NormalisableRange<double> (0.0, 100.0, 0.1)); rel.setNormalisableRange (juce::NormalisableRange<double> (0.0, 100.0, 0.1));
     att.setTextValueSuffix (" %"); rel.setTextValueSuffix (" %"); att.textFromValueFunction = pctText; rel.textFromValueFunction = pctText;
     att.onValueChange = [this] { if (! updating) setP ("att", (float) pctToMs (att.getValue(), kAttLo, kAttHi, kAttSk)); };
-    // el release que se ve es el real: nunca por debajo del suelo de la banda (800 ms / frecuencia central)
-    rel.onValueChange = [this] { if (updating) return; const double fl = msToPct (std::max (1.0, relFloor()), kRelLo, kRelHi, kRelSk); if (rel.getValue() < fl) { updating = true; rel.setValue (fl, juce::dontSendNotification); updating = false; } setP ("rel", (float) pctToMs (std::max (rel.getValue(), fl), kRelLo, kRelHi, kRelSk)); }; knob (gain, "gain", " dB");
+    // el mando va siempre de 0 a 100 %; el suelo anti-distorsion de cada banda lo aplica el DSP por dentro
+    rel.onValueChange = [this] { if (! updating) setP ("rel", (float) pctToMs (rel.getValue(), kRelLo, kRelHi, kRelSk)); };
     lin (ratio, "ratio", ":1"); ratio.textFromValueFunction = [] (double v) { return v >= 99.9 ? juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x9e")) : juce::String (v, 2); }; lin (knee, "knee", " dB"); lin (look_, "look", " ms");
     lin (link, "link", " %"); lin (schp, "schp", " Hz"); lin (sclp, "sclp", " Hz"); lin (freef, "freef", " Hz"); lin (freeq, "freeq", "");
     auto lab = [this] (juce::Label& l, const char* t) { l.setText (t, juce::dontSendNotification); l.setJustificationType (juce::Justification::centred); l.setFont (juce::FontOptions (11.f, juce::Font::bold)); l.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0)); l.setInterceptsMouseClicks (false, false); addAndMakeVisible (l); };
@@ -85,10 +85,8 @@ void ControlPanel::refresh()
     updating = true;
     auto sv = [this] (juce::Slider& s, const char* n) { if (! s.isMouseButtonDown()) s.setValue (proc.getParam (id (n)), juce::dontSendNotification); };
     sv (thr, "thr"); sv (range, "range"); if (! att.isMouseButtonDown()) att.setValue (msToPct (proc.getParam (id ("att")), kAttLo, kAttHi, kAttSk), juce::dontSendNotification); if (! rel.isMouseButtonDown())
-    {   // el minimo del mando es el suelo de la banda: con el suelo puesto la ruleta queda abajo del todo y el numero muestra el minimo real
-        const double fl = msToPct (std::max (1.0, relFloor()), kRelLo, kRelHi, kRelSk);
-        rel.setNormalisableRange (juce::NormalisableRange<double> (fl, 100.0, 0.1));
-        rel.setValue (std::max (msToPct (proc.getParam (id ("rel")), kRelLo, kRelHi, kRelSk), fl), juce::dontSendNotification);
+    {   // el mando siempre va de 0 a 100 %; el suelo de la banda se aplica dentro del DSP
+        rel.setValue (msToPct (proc.getParam (id ("rel")), kRelLo, kRelHi, kRelSk), juce::dontSendNotification);
     } sv (gain, "gain"); sv (ratio, "ratio"); sv (knee, "knee"); sv (look_, "look");
     sv (link, "link"); sv (schp, "schp"); sv (sclp, "sclp"); sv (freef, "freef"); sv (freeq, "freeq");
     const int t = (int) proc.getParam (id ("type")), ch = (int) proc.getParam (id ("ch")); const bool fr = proc.getParam (id ("free")) > 0.5f, ext = proc.getParam (id ("sc")) > 0.5f;
