@@ -696,9 +696,9 @@ void TitMbEditor::drawAnalyzer (juce::Graphics& g, const juce::Rectangle<float>&
         {
             for (int b = 0; b < nb; ++b)
             {
-                const float x0 = freqToX (sp.edges()[(size_t) b]), x1 = freqToX (sp.edges()[(size_t) b + 1]); if (x1 <= x0 + 0.5f) continue;
-                const float y = dbToY (sp.smooth()[(size_t) b]); g.setColour (c.withAlpha (fill ? 0.35f : 0.55f));
-                if (fill) g.fillRect (x0 + 0.5f, y, x1 - x0 - 1.f, d.getBottom() - y); else g.drawRect (x0 + 0.5f, y, x1 - x0 - 1.f, 1.5f);
+                const float x0 = std::round (freqToX (sp.edges()[(size_t) b])), x1 = std::round (freqToX (sp.edges()[(size_t) b + 1])); if (x1 <= x0 + 1.f) continue;
+                const float y = std::round (dbToY (sp.smooth()[(size_t) b])); g.setColour (c.withAlpha (fill ? 0.35f : 0.55f));
+                if (fill) g.fillRect (x0, y, x1 - x0 - 1.f, d.getBottom() - y); else g.fillRect (x0, y, x1 - x0 - 1.f, 1.f);
             }
         }
         else
