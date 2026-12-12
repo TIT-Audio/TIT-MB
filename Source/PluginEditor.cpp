@@ -304,7 +304,7 @@ void TitMbEditor::showSettings()
         juce::PopupMenu o; const int curOs = TitMbProcessor::settingInt ("defOs", 0); const juce::String osn[4] = { tr ("Sin sobremuestreo", "No oversampling"), "x2", "x4", "x8" };
         for (int i = 0; i < 4; ++i) o.addItem (50 + i, osn[i] + (i == 0 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, curOs == i);
         s.addSubMenu (tr ("Sobremuestreo", "Oversampling"), o);
-        { juce::PopupMenu f; const int curPh = TitMbProcessor::settingInt ("defPhase", 2); const juce::String phn[3] = { tr ("Optimizada", "Optimised"), tr ("Lineal", "Linear"), tr ("Minima", "Minimum") };
+        { juce::PopupMenu f; const int curPh = TitMbProcessor::settingInt ("defPhase", 0); const juce::String phn[3] = { tr ("Optimizada", "Optimised"), tr ("Lineal", "Linear"), tr ("Minima", "Minimum") };
           for (int i = 0; i < 3; ++i) f.addItem (70 + i, phn[i] + (i == 2 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, curPh == i);
           s.addSubMenu (tr ("Fase", "Phase"), f); }
         { juce::PopupMenu l; const int curLk = TitMbProcessor::settingInt ("defLook", 0);
