@@ -89,6 +89,9 @@ private:
     LinWorker linWorker { *this };
     int linNSeg = -1; double linXs[titmb::kMaxBands - 1] = {}; double linXo[titmb::kMaxBands - 1] = {}; int curBlock = 512;
     void ensureLinear (const titmb::Params& p);
+    // las 26 convoluciones (cada una crea su propio hilo) solo se crean cuando se usa la fase lineal, desde el hilo de mensajes: abrir el plugin en analizadores externos que llaman muchas veces a prepareToPlay ya no las crea cada vez
+    std::atomic<bool> linReady { false }, linWanted { false }; juce::dsp::ProcessSpec linSpec { 48000.0, 512, 1 };
+    void buildLinConv();
     // sobremuestreo x2/x4/x8 (FIR de fase lineal, latencia informada)
     std::unique_ptr<juce::dsp::Oversampling<float>> osMain[3], osExt[3]; int lastOs = -1;
     juce::AudioBuffer<float> osExtBuf;

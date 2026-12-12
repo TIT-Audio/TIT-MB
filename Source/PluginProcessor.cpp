@@ -94,6 +94,13 @@ void TitMbProcessor::handleAsyncUpdate()
 {
     const int l = pendingLatency.load();
     if (l != getLatencySamples()) setLatencySamples (l);   // solo si cambia de verdad: un aviso repetido hace que algunos hosts reinicien el plugin en bucle
+    if (linWanted.exchange (false) && ! linReady.load()) buildLinConv();
+}
+
+void TitMbProcessor::buildLinConv()
+{
+    for (auto& row : linConv) for (auto& cv : row) { cv = std::make_unique<juce::dsp::Convolution>(); cv->prepare (linSpec); }
+    linReady = true;
 }
 
 void TitMbProcessor::prepareToPlay (double sr, int bs)
@@ -106,8 +113,9 @@ void TitMbProcessor::prepareToPlay (double sr, int bs)
         osExt[i] = std::make_unique<juce::dsp::Oversampling<float>> (2, (size_t) (i + 1), juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
         osMain[i]->initProcessing ((size_t) curBlock); osExt[i]->initProcessing ((size_t) curBlock);
     }
-    juce::dsp::ProcessSpec spec { sr, (juce::uint32) curBlock, 1 };
-    for (auto& row : linConv) for (auto& cv : row) { cv = std::make_unique<juce::dsp::Convolution>(); cv->prepare (spec); }
+    linReady = false; linWanted = false; linSpec = juce::dsp::ProcessSpec { sr, (juce::uint32) curBlock, 1 };
+    for (auto& row : linConv) for (auto& cv : row) cv.reset();
+    if ((int) rp ("phase")->load() == 1) buildLinConv();   // solo si ya esta en fase lineal; si no, se crean al elegirla
 }
 
 // ------------------------------------------------------------------ DSP
@@ -240,7 +248,8 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const bool useOs = osIdx > 0 && n <= curBlock;
         if (useOs != (lastOs > 0) || (useOs && osIdx != lastOs) || (!useOs && lastOs != 0)) { lastOs = useOs ? osIdx : 0; engine.prepare (sampleRate * (useOs ? fct : 1)); lastLatency = -1; linNSeg = -1; }
         const int phIdx = (int) rp ("phase")->load(); p.phaseMode = phIdx == 0 ? 2 : 0;
-        const bool lin = phIdx == 1 && !useOs && n <= curBlock;
+        if (phIdx == 1 && ! linReady.load()) { linWanted = true; triggerAsyncUpdate(); }   // aun sin convoluciones: se crean en el hilo de mensajes y mientras tanto suena en fase minima
+        const bool lin = phIdx == 1 && !useOs && n <= curBlock && linReady.load();
         const float* const* lb = nullptr;
         if (lin)
         {
