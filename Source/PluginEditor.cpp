@@ -301,9 +301,15 @@ void TitMbEditor::showSettings()
         s.addItem (12, tr ("Elegir colores y rangos...", "Choose colours and ranges...")); s.addItem (13, tr ("Restablecer colores", "Reset colours")); m.addSubMenu (tr ("Colores de las bandas", "Band colours"), s); }
     { juce::PopupMenu s; const int as = TitMbProcessor::settingInt ("autoscale", 0); s.addItem (30, tr ("Fija (por defecto)", "Fixed (default)"), true, as == 0); s.addItem (31, tr ("Crece sola al arrastrar", "Grows by itself when dragging"), true, as == 1); m.addSubMenu (tr ("Escala de dB al subir el rango", "dB scale when raising the range"), s); }
     {   juce::PopupMenu s; const int ag = TitMbProcessor::settingInt ("autogain", 0); s.addItem (20, tr ("Autogain apagado", "Autogain off"), true, ag == 0); s.addItem (21, tr ("Autogain encendido", "Autogain on"), true, ag == 1);
-        juce::PopupMenu o; const int curOs = TitMbProcessor::settingInt ("defOs", 1); const juce::String osn[4] = { tr ("Sin sobremuestreo", "No oversampling"), "x2", "x4", "x8" };
-        for (int i = 0; i < 4; ++i) o.addItem (50 + i, osn[i] + (i == 1 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, curOs == i);
+        juce::PopupMenu o; const int curOs = TitMbProcessor::settingInt ("defOs", 0); const juce::String osn[4] = { tr ("Sin sobremuestreo", "No oversampling"), "x2", "x4", "x8" };
+        for (int i = 0; i < 4; ++i) o.addItem (50 + i, osn[i] + (i == 0 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, curOs == i);
         s.addSubMenu (tr ("Sobremuestreo", "Oversampling"), o);
+        { juce::PopupMenu f; const int curPh = TitMbProcessor::settingInt ("defPhase", 2); const juce::String phn[3] = { tr ("Optimizada", "Optimised"), tr ("Lineal", "Linear"), tr ("Minima", "Minimum") };
+          for (int i = 0; i < 3; ++i) f.addItem (70 + i, phn[i] + (i == 2 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, curPh == i);
+          s.addSubMenu (tr ("Fase", "Phase"), f); }
+        { juce::PopupMenu l; const int curLk = TitMbProcessor::settingInt ("defLook", 0);
+          l.addItem (73, tr ("Lookahead apagado", "Lookahead off") + tr ("  (por defecto)", "  (default)"), true, curLk == 0); l.addItem (74, tr ("Lookahead encendido", "Lookahead on"), true, curLk == 1);
+          s.addSubMenu (tr ("Lookahead", "Lookahead"), l); }
         juce::PopupMenu p; p.addItem (22, tr ("Usar el preset actual", "Use the current preset") + (presetName.isNotEmpty() ? juce::String (" (") + presetName + ")" : juce::String()), presetName.isNotEmpty());
         p.addItem (23, tr ("Ninguno (arranca sin bandas)", "None (starts with no bands)"), true, TitMbProcessor::settingStr ("startupPreset", "").isEmpty());
         s.addSubMenu (tr ("Preset de arranque", "Startup preset"), p); m.addSubMenu (tr ("Al arrancar (instancias nuevas)", "On startup (new instances)"), s); }
@@ -318,6 +324,8 @@ void TitMbEditor::showSettings()
         else if (r == 20 || r == 21) TitMbProcessor::setSettingInt ("autogain", r - 20);
         else if (r == 60 || r == 61) { TitMbProcessor::setSettingInt ("lang", r - 60); repaint(); }
         else if (r >= 50 && r < 54) TitMbProcessor::setSettingInt ("defOs", r - 50);
+        else if (r >= 70 && r <= 72) TitMbProcessor::setSettingInt ("defPhase", r - 70);
+        else if (r == 73 || r == 74) TitMbProcessor::setSettingInt ("defLook", r - 73);
         else if (r == 22) TitMbProcessor::setSettingStr ("startupPreset", presetName);
         else if (r == 23) TitMbProcessor::setSettingStr ("startupPreset", "");
         else if (r == 12)

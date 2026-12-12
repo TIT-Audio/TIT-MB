@@ -66,13 +66,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
         F (bandId (s, "shi"), n + "High edge slope", 24.f, 96.f, 24.f, 1.f, 0.1f);
     }
     C ("audition", "Audition", { "Off", "Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6" }, 0);
-    C ("os", "Oversampling", { "Off", "2x", "4x", "8x" }, juce::jlimit (0, 3, TitMbProcessor::settingInt ("defOs", 1)));
-    C ("phase", "Phase mode", { "Dynamic", "Linear", "Minimum" }, 0);
+    C ("os", "Oversampling", { "Off", "2x", "4x", "8x" }, juce::jlimit (0, 3, TitMbProcessor::settingInt ("defOs", 0)));
+    C ("phase", "Phase mode", { "Dynamic", "Linear", "Minimum" }, juce::jlimit (0, 2, TitMbProcessor::settingInt ("defPhase", 2)));
     F ("slope", "Crossover slope", 24.f, 96.f, 24.f, 1.f, 0.1f);
     F ("drywet", "Dry/Wet", 0.f, 100.f, 100.f, 1.f, 1.f);
     B ("autogain", "Autogain", settingInt ("autogain", 0) != 0);
     F ("outgain", "Output gain", -24.f, 24.f, 0.f, 1.f, 0.1f);
-    B ("lookon", "Lookahead on", true);
+    B ("lookon", "Lookahead on", settingInt ("defLook", 0) != 0);
     return L;
 }
 
