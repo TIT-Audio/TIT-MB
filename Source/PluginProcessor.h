@@ -7,11 +7,11 @@
 // Identificadores de parametros de cada banda: b1_thr, b2_ratio ...
 inline juce::String bandId (int slot, const char* name) { return "b" + juce::String (slot + 1) + "_" + name; }
 
-class TitMbProcessor : public juce::AudioProcessor
+class TitMbProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
     TitMbProcessor();
-    ~TitMbProcessor() override { linWorker.stopThread (2000); }
+    ~TitMbProcessor() override { cancelPendingUpdate(); linWorker.stopThread (2000); }
     void prepareToPlay (double sr, int bs) override;
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& l) const override
@@ -72,7 +72,8 @@ public:
 
 private:
     void loadStateTree (const juce::ValueTree& t);
-    titmb::Engine engine; int lastLatency = -1;
+    titmb::Engine engine; int lastLatency = -1; std::atomic<int> pendingLatency { 0 };
+    void handleAsyncUpdate() override;   // la latencia se avisa al host desde el hilo de mensajes, nunca desde el de audio
     std::atomic<float>* rp (const juce::String& id) const { return apvts.getRawParameterValue (id); }
     std::vector<juce::ValueTree> undoStack, redoStack; juce::ValueTree abState[2]; int abIndex = 0;
     float peakIn = 0.f, peakOut = 0.f;

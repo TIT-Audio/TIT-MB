@@ -90,6 +90,12 @@ TitMbProcessor::TitMbProcessor()
     abState[0] = abState[1] = apvts.copyState();
 }
 
+void TitMbProcessor::handleAsyncUpdate()
+{
+    const int l = pendingLatency.load();
+    if (l != getLatencySamples()) setLatencySamples (l);   // solo si cambia de verdad: un aviso repetido hace que algunos hosts reinicien el plugin en bucle
+}
+
 void TitMbProcessor::prepareToPlay (double sr, int bs)
 {
     sampleRate = sr; engine.prepare (sr); lastLatency = -1; scTmp.setSize (2, juce::jmax (bs, 512)); curBlock = juce::jmax (bs, 512);
@@ -256,11 +262,11 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             lat = engine.latencySamples (p);
             engine.process (L, R, eL, eR, n, p, lb);
         }
-        if (lat != lastLatency) { lastLatency = lat; setLatencySamples (lat); }
+        if (lat != lastLatency) { lastLatency = lat; pendingLatency.store (lat); triggerAsyncUpdate(); }
         for (int s = 0; s < kMaxUserBands; ++s) grDb[s] = 0.f;
         for (int k = 0; k < ns; ++k) if (segToSlot[k] >= 0) grDb[segToSlot[k]] = (float) engine.lastGainDb (k);
     }
-    else { if (lastLatency != 0) { lastLatency = 0; setLatencySamples (0); } for (auto& g : grDb) g = 0.f; }
+    else { if (lastLatency != 0) { lastLatency = 0; pendingLatency.store (0); triggerAsyncUpdate(); } for (auto& g : grDb) g = 0.f; }
 
     { int s1, z1, s2, z2; postFifo.prepareToWrite (n, s1, z1, s2, z2);
       for (int i = 0; i < z1; ++i) { postBuf[(size_t) (s1 + i)] = L[i]; postBufR[(size_t) (s1 + i)] = R[i]; }
