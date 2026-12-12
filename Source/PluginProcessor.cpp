@@ -196,10 +196,23 @@ int TitMbProcessor::buildEngineParams (Params& p, int* segToSlot) const
     return ns;
 }
 
-void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals nd;
     const int n = buffer.getNumSamples();
+    // algunos analizadores externos mandan bloques mucho mas grandes que el preparado (o de tamano variable):
+    // se trocean para que el sobremuestreo, la fase lineal y los buffers internos siempre trabajen con su tamano previsto
+    // (antes un bloque grande desactivaba esos modos y reconfiguraba el motor entero en el hilo de audio)
+    if (n > curBlock && curBlock > 0)
+    {
+        for (int pos = 0; pos < n; pos += curBlock)
+        {
+            const int len = juce::jmin (curBlock, n - pos);
+            juce::AudioBuffer<float> sub (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), pos, len);
+            processBlock (sub, midi);
+        }
+        return;
+    }
     if (buffer.getNumChannels() < 2) return;
     float* L = buffer.getWritePointer (0); float* R = buffer.getWritePointer (1);
 
