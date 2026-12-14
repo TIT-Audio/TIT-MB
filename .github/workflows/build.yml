@@ -20,6 +20,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: g++ -std=c++17 -O1 -Wall tests/core_test.cpp -o core_test
       - run: ./core_test
+      - run: g++ -std=c++17 -O1 -Wall tests/dyn_test.cpp -o dyn_test
+      - run: ./dyn_test
 
   build:
     name: build (${{ matrix.id }})

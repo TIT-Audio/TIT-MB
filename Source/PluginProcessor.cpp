@@ -67,7 +67,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
     }
     C ("audition", "Audition", { "Off", "Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6" }, 0);
     C ("os", "Oversampling", { "Off", "2x", "4x", "8x" }, juce::jlimit (0, 3, TitMbProcessor::settingInt ("defOs", 0)));
-    C ("phase", "Phase mode", { "Minimum", "Linear", "Minimum" }, juce::jlimit (0, 2, TitMbProcessor::settingInt ("defPhase", 2)));   // el valor 0 (antes "dinamica / optimizada") se conserva por compatibilidad con proyectos guardados y suena igual que la minima
+    C ("phase", "Phase mode", { "Minimum", "Linear", "Minimum", "Dynamic" }, juce::jlimit (0, 3, TitMbProcessor::settingInt ("defPhase", 2)));   // el valor 0 (antes "dinamica / optimizada") se conserva por compatibilidad con proyectos guardados y suena igual que la minima
     F ("slope", "Crossover slope", 24.f, 96.f, 24.f, 1.f, 0.1f);
     F ("drywet", "Dry/Wet", 0.f, 100.f, 100.f, 1.f, 1.f);
     B ("autogain", "Autogain", settingInt ("autogain", 0) != 0);
@@ -254,7 +254,7 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const int osIdx = juce::jlimit (0, 3, (int) rp ("os")->load()), fct = 1 << osIdx;
         const bool useOs = osIdx > 0 && n <= curBlock;
         if (useOs != (lastOs > 0) || (useOs && osIdx != lastOs) || (!useOs && lastOs != 0)) { lastOs = useOs ? osIdx : 0; engine.prepare (sampleRate * (useOs ? fct : 1)); lastLatency = -1; linNSeg = -1; }
-        const int phIdx = (int) rp ("phase")->load(); p.phaseMode = phIdx == 0 ? 2 : 0;
+        const int phIdx = (int) rp ("phase")->load(); p.phaseMode = phIdx == 3 ? 3 : (phIdx == 0 ? 2 : 0);
         if (phIdx == 1 && ! linReady.load()) { linWanted = true; triggerAsyncUpdate(); }   // aun sin convoluciones: se crean en el hilo de mensajes y mientras tanto suena en fase minima
         const bool lin = phIdx == 1 && n <= curBlock && linReady.load();   // fase lineal tambien con sobremuestreo: el FIR de cada banda se aplica a la frecuencia base y luego cada banda se sube al mismo sobremuestreo (antes, con sobremuestreo, caia en fase minima y las bandas quedaban desfasadas: picos)
         const float* const* lb = nullptr;

@@ -157,7 +157,7 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     btn (bScView, "", [this] { scView = ! scView; proc.scViewOn.store (scView); TitMbProcessor::setSettingInt ("analyzerSc", scView ? 1 : 0); });
     scView = TitMbProcessor::settingInt ("analyzerSc", 0) == 1; proc.scViewOn.store (scView);
     btn (bLook, "Lookahead", [this] { proc.pushUndo(); proc.setParam ("lookon", proc.getParam ("lookon") > 0.5f ? 0.f : 1.f); });
-    btn (bPhase, "", [this] { proc.pushUndo(); proc.setParam ("phase", (int) proc.getParam ("phase") == 1 ? 2.f : 1.f); });
+    btn (bPhase, "", [this] { proc.pushUndo(); const int cur = (int) proc.getParam ("phase"); proc.setParam ("phase", cur == 3 ? 2.f : (cur == 1 ? 3.f : 1.f)); });   // Minima -> Lineal -> Dinamica -> Minima (el 0 antiguo cuenta como minima)
     btn (bOs, "", [this] { proc.pushUndo(); proc.setParam ("os", (float) (((int) proc.getParam ("os") + 1) % 4)); });
     btn (bSlope, "", [this] { proc.pushUndo(); const float v = (float) (std::fmod (std::floor (proc.getParam ("slope") / 24.0 + 0.5) * 24.0, 96.0) + 24.0); proc.setParam ("slope", v); for (int s = 0; s < 6; ++s) { proc.setParam (bandId (s, "slo"), v); proc.setParam (bandId (s, "shi"), v); } });
     btn (bAuto, "Autogain", [this] { proc.pushUndo(); proc.setParam ("autogain", proc.getParam ("autogain") > 0.5f ? 0.f : 1.f); });
@@ -306,8 +306,8 @@ void TitMbEditor::showSettings()
         juce::PopupMenu o; const int curOs = TitMbProcessor::settingInt ("defOs", 0); const juce::String osn[4] = { tr ("Sin sobremuestreo", "No oversampling"), "x2", "x4", "x8" };
         for (int i = 0; i < 4; ++i) o.addItem (50 + i, osn[i] + (i == 0 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, curOs == i);
         s.addSubMenu (tr ("Sobremuestreo", "Oversampling"), o);
-        { juce::PopupMenu f; const int curPh = TitMbProcessor::settingInt ("defPhase", 2) == 1 ? 1 : 2;   // 0 (la antigua "optimizada") era identica a la minima: se trata como minima
-          f.addItem (72, tr ("Minima  (por defecto)", "Minimum  (default)"), true, curPh == 2); f.addItem (71, tr ("Lineal", "Linear"), true, curPh == 1);
+        { juce::PopupMenu f; const int curPh = [] { const int v = TitMbProcessor::settingInt ("defPhase", 2); return v == 1 ? 1 : (v == 3 ? 3 : 2); }();   // 0 (la antigua "optimizada") era identica a la minima: se trata como minima
+          f.addItem (72, tr ("Minima  (por defecto)", "Minimum  (default)"), true, curPh == 2); f.addItem (71, tr ("Lineal", "Linear"), true, curPh == 1); f.addItem (75, tr ("Dinamica", "Dynamic"), true, curPh == 3);
           s.addSubMenu (tr ("Fase", "Phase"), f); }
         { juce::PopupMenu l; const int curLk = TitMbProcessor::settingInt ("defLook", 0);
           l.addItem (73, tr ("Lookahead apagado", "Lookahead off") + tr ("  (por defecto)", "  (default)"), true, curLk == 0); l.addItem (74, tr ("Lookahead encendido", "Lookahead on"), true, curLk == 1);
@@ -327,6 +327,7 @@ void TitMbEditor::showSettings()
         else if (r == 60 || r == 61) { TitMbProcessor::setSettingInt ("lang", r - 60); repaint(); }
         else if (r >= 50 && r < 54) TitMbProcessor::setSettingInt ("defOs", r - 50);
         else if (r == 71 || r == 72) TitMbProcessor::setSettingInt ("defPhase", r - 70);
+        else if (r == 75) TitMbProcessor::setSettingInt ("defPhase", 3);
         else if (r == 73 || r == 74) TitMbProcessor::setSettingInt ("defLook", r - 73);
         else if (r == 22) TitMbProcessor::setSettingStr ("startupPreset", presetName);
         else if (r == 23) TitMbProcessor::setSettingStr ("startupPreset", "");
@@ -736,7 +737,7 @@ void TitMbEditor::timerCallback()
     bScView.setButtonText (scView ? tr ("SC externo: Si", "Ext SC: On") : tr ("SC externo: No", "Ext SC: Off")); bScView.setTooltip (tr ("Muestra en el analizador la senal del sidechain externo (azul) junto a la entrada, para ver las colisiones", "Shows the external sidechain signal (blue) in the analyzer next to the input, to see collisions"));
     static const char* an[4] = { "Off", "Pre", "Post", "Pre+Post" }; bAnalyzer.setButtonText (tr ("Analizador: ", "Analyzer: ") + an[analyzerMode]);
     { const juce::String os[4] = { tr ("Sobremuestreo: no", "Oversampling: off"), tr ("Sobremuestreo x2", "Oversampling x2"), tr ("Sobremuestreo x4", "Oversampling x4"), tr ("Sobremuestreo x8", "Oversampling x8") }; bOs.setButtonText (os[juce::jlimit (0, 3, (int) proc.getParam ("os"))]); }
-    { bPhase.setButtonText ((int) proc.getParam ("phase") == 1 ? tr ("Fase: lineal", "Phase: linear") : tr ("Fase: minima", "Phase: minimum")); }
+    { const int ph = (int) proc.getParam ("phase"); bPhase.setButtonText (ph == 1 ? tr ("Fase: lineal", "Phase: linear") : (ph == 3 ? tr ("Fase: dinamica", "Phase: dynamic") : tr ("Fase: minima", "Phase: minimum"))); }
     bSlope.setButtonText (tr ("Pendiente ", "Slope ") + juce::String ((double) proc.getParam ("slope"), 1) + " dB/oct");
     bScale.setButtonText (juce::String ((int) gScale) + " dB");
     bLook.setToggleState (proc.getParam ("lookon") > 0.5f, juce::dontSendNotification); bAuto.setToggleState (proc.getParam ("autogain") > 0.5f, juce::dontSendNotification);

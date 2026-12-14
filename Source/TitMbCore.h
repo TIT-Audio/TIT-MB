@@ -78,6 +78,40 @@ struct Splitter {
     }
 };
 
+// ---------------- Fase dinamica: filtro unico sobre la senal completa ----------------
+// En vez de partir la senal en bandas y volver a sumarla, la ganancia de cada banda se aplica a la senal entera con una cadena de escalones
+// (high-shelf Butterworth, uno por crossover, con la pendiente del crossover y el salto = ganancia banda siguiente / ganancia banda actual).
+// Con todas las ganancias a 1 cada escalon es exactamente la identidad (fase plana, sin retardo y sin restos de crossover); la fase solo se mueve donde cambia la ganancia.
+constexpr double kMinBandGain = 1.0e-4;   // -80 dB: suelo para mute/solo (evita un salto infinito entre escalones)
+inline void designShelfStep (Biquad* s, int m, double fs, double f, double G)   // m secciones (orden 2m), salto G (lineal) hacia arriba de f
+{
+    const int N = 2 * m; const double oc = std::tan (kPi * std::min (f, 0.45 * fs) / fs), oz = (G == 1.0 ? oc : oc * std::pow (G, -1.0 / N)), gs = (G == 1.0 ? 1.0 : std::pow (G, 1.0 / m));
+    for (int i = 0; i < m; ++i)
+    {
+        const double c = 2.0 * std::cos ((2.0 * i + 1.0) * kPi / (2.0 * N));
+        const double az = c * oz, bz = oz * oz, ac = c * oc, bc = oc * oc;
+        const double n0 = 1 + az + bz, n1 = 2 * (bz - 1), n2 = 1 - az + bz, d0 = 1 + ac + bc, d1 = 2 * (bc - 1), d2 = 1 - ac + bc;
+        s[i].b0 = gs * n0 / d0; s[i].b1 = gs * n1 / d0; s[i].b2 = gs * n2 / d0; s[i].a1 = d1 / d0; s[i].a2 = d2 / d0;
+    }
+}
+struct ShelfChain {
+    static constexpr int kSec = 8;
+    Biquad sec[kMaxBands - 1][kSec]; int nsec[kMaxBands - 1] = {}; int nSteps = 0; double g1 = 1.0;
+    void reset() { for (auto& r : sec) for (auto& b : r) b.reset(); }
+    // g[k] = ganancia lineal de la banda k; xover/xslope como en Params. Los estados se conservan al cambiar los coeficientes
+    void design (double fs, int nb, const double* xover, const double* xslope, const double* g)
+    {
+        nSteps = std::max (0, nb - 1); g1 = std::max (kMinBandGain, g[0]);
+        for (int i = 0; i < nSteps; ++i)
+        {
+            const int m = slopeIndexToK (slopeToIdx (xslope[i])); nsec[i] = std::min (m, kSec);
+            const double r = std::max (kMinBandGain, g[i + 1]) / std::max (kMinBandGain, g[i]);
+            designShelfStep (sec[i], nsec[i], fs, xover[i], std::fabs (r - 1.0) < 1.0e-9 ? 1.0 : r);
+        }
+    }
+    inline double process (double x) { double y = x * g1; for (int i = 0; i < nSteps; ++i) for (int j = 0; j < nsec[i]; ++j) y = sec[i][j].process (y); return y; }
+};
+
 // ---------------- Dinamica por banda ----------------
 enum DynType { CompDown = 0, CompUp = 1, ExpDown = 2, ExpUp = 3 };
 
@@ -152,7 +186,7 @@ struct Params {
     int nBands = 1; double xover[kMaxBands - 1] = { 100, 500, 2000, 6000, 12000 }; double xslope[kMaxBands - 1] = { 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24 }; double slope = 24;   // xslope = pendiente de cada crossover en dB/oct (24..96, con decimales)
     BandParams band[kMaxBands];
     double dryWet = 100; bool autogain = false; double outGainDb = 0;
-    int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR), 2 "optimizada" (antes llamada dinamica): hoy se comporta como fase minima, sin latencia extra; la fase dinamica de verdad esta pendiente
+    int phaseMode = 0;       // 0 fase minima (IIR), 1 fase lineal (las bandas llegan ya filtradas por FIR), 2 = igual que 0 (compatibilidad), 3 = fase dinamica (filtro unico sobre la senal completa, sin latencia extra)
     int audSeg = -1;         // audicion: segmento cuya senal de deteccion (con sus filtros de sidechain) se escucha en lugar de la salida
     int linDelay = 0;        // retardo (muestras) de las bandas lineales
 };
@@ -183,7 +217,7 @@ public:
         for (int c = 0; c < 2; ++c) dryDl[c].resize (maxDelay + 1 + kMaxLinDelay);
         agIn = agOut = 1e-9; agGain = 1.0; reset();
     }
-    void reset() { for (int c = 0; c < 2; ++c) { sp[c].reset(); spExt[c].reset(); } for (auto& b : bs) { for (int c = 0; c < 2; ++c) { b.env[c].reset(); b.pw[c] = 0; b.hp[c].reset(); b.lp[c].reset(); b.fr[c].reset(); } } }
+    void reset() { dynCnt = 0; chA[0].reset(); chA[1].reset(); chM.reset(); chS.reset(); for (int c = 0; c < 2; ++c) { sp[c].reset(); spExt[c].reset(); } for (auto& b : bs) { for (int c = 0; c < 2; ++c) { b.env[c].reset(); b.pw[c] = 0; b.hp[c].reset(); b.lp[c].reset(); b.fr[c].reset(); } } }
     int latencySamples (const Params& p) const { double m = 0; for (int i = 0; i < p.nBands; ++i) m = std::max (m, p.band[i].lookaheadMs); return (int) std::lround (std::min (m, kMaxLookMs) * 0.001 * fs) + (p.phaseMode == 1 ? p.linDelay : 0); }
 
     // procesa in-place; eL/eR (sidechain externo) pueden ser nullptr
@@ -217,6 +251,8 @@ public:
             else { sp[0].process (xl, bl); sp[1].process (xr, br); }
             if (needExt) { spExt[0].process (el, ebl); spExt[1].process (er, ebr); }
             double sumL = 0, sumR = 0, sumAuL = 0, sumAuR = 0, actMax = 0;
+            const bool dyn = p.phaseMode == 3; double gA[2][kMaxBands], gM[kMaxBands], gS[kMaxBands]; bool needMS = false;
+            if (dyn) for (int k = 0; k < nb; ++k) { gA[0][k] = gA[1][k] = gM[k] = gS[k] = 1.0; }
             const bool dynBlend = false;   // la mezcla entrada/suma de fase minima causaba cancelaciones de fase: la fase dinamica usa siempre la suma de bandas (todo-paso, magnitud plana) sin latencia
             for (int k = 0; k < nb; ++k)
             {
@@ -250,14 +286,22 @@ public:
                            ef[0] = 10.0 * std::log10 (2.0 * e0 * e0 + 1e-18); ef[1] = 10.0 * std::log10 (2.0 * e1 * e1 + 1e-18); }
                     double gl[2];
                     for (int c = 0; c < 2; ++c) { const double target = staticGain (bp.dyn, ef[c]); gl[c] = db2lin ((bp.dyn.autoRel ? st.env[c].processAuto (target, cA[k], aF1[k], aS1[k], aF2[k], aS2[k], kSusA) : st.env[c].process (target, cA[k], cR[k], cR2[k])) + bp.dyn.gainDb); }
-                    if (bp.chMode == 0) { out[0] = au[0] * gl[0]; out[1] = au[1] * gl[1]; }
+                    if (dyn)   // fase dinamica: solo se anota la ganancia de la banda; se aplica despues, a la senal entera
+                    {
+                        if (bp.chMode == 0) { gA[0][k] = gl[0]; gA[1][k] = gl[1]; }
+                        else if (bp.chMode == 1) gA[0][k] = gl[0];
+                        else if (bp.chMode == 2) gA[1][k] = gl[1];
+                        else if (bp.chMode == 3) { gM[k] = gl[0]; needMS = true; }
+                        else { gS[k] = gl[1]; needMS = true; }
+                    }
+                    else if (bp.chMode == 0) { out[0] = au[0] * gl[0]; out[1] = au[1] * gl[1]; }
                     else if (bp.chMode == 1) { out[0] = au[0] * gl[0]; }
                     else if (bp.chMode == 2) { out[1] = au[1] * gl[1]; }
                     else { double m = asig[0], sd = asig[1]; if (bp.chMode == 3) m *= gl[0]; else sd *= gl[1]; out[0] = m + sd; out[1] = m - sd; }
                 }
-                else if (bp.active) { const double g = db2lin (bp.dyn.gainDb); out[0] *= g; out[1] *= g; }
+                else if (bp.active) { const double g = db2lin (bp.dyn.gainDb); out[0] *= g; out[1] *= g; if (dyn) gA[0][k] = gA[1][k] = g; }
                 const bool off = !bp.active || bp.mute || (anySolo && !bp.solo);
-                if (off) { out[0] = out[1] = 0; }
+                if (off) { out[0] = out[1] = 0; if (dyn) { gA[0][k] = gA[1][k] = gM[k] = gS[k] = kMinBandGain; needMS = true; } }
                 sumAuL += au[0]; sumAuR += au[1];   // bandas sin procesar: la entrada con la misma fase que la salida del divisor (para el Dry/Wet)
                 if (dynBlend)
                 {
@@ -273,8 +317,15 @@ public:
                 sumL += (1.0 - dynM) * (dryDl[0].tap (Ltot) - sumAuL); sumR += (1.0 - dynM) * (dryDl[1].tap (Ltot) - sumAuR);
             }
             const double dl = dryDl[0].tap (Ltot), dr = dryDl[1].tap (Ltot);
+            if (dyn)   // la senal (retrasada solo por el lookahead) pasa por un unico filtro con la ganancia de cada banda
+            {
+                if ((dynCnt++ & 7) == 0) { chA[0].design (fs, nb, p.xover, p.xslope, gA[0]); chA[1].design (fs, nb, p.xover, p.xslope, gA[1]); if (needMS) { chM.design (fs, nb, p.xover, p.xslope, gM); chS.design (fs, nb, p.xover, p.xslope, gS); } }
+                double yl = chA[0].process (dl), yr = chA[1].process (dr);
+                if (needMS) { const double m = chM.process (0.5 * (yl + yr)), sd = chS.process (0.5 * (yl - yr)); yl = m + sd; yr = m - sd; }
+                sumL = yl; sumR = yr;
+            }
             // Dry/Wet: la parte seca es la suma de las bandas sin procesar (misma fase que la humeda); mezclar con la entrada exacta cancelaba y coloreaba al mover el mando. En fase lineal ya coincide con la entrada retrasada
-            const bool linPath = p.phaseMode == 1 && linBands != nullptr;
+            const bool linPath = (p.phaseMode == 1 && linBands != nullptr) || dyn;
             const double dryL = linPath ? dl : sumAuL, dryR = linPath ? dr : sumAuR;
             double ol = sumL * wet + dryL * (1 - wet), orr = sumR * wet + dryR * (1 - wet);
             if (p.audSeg >= 0 && p.audSeg < nb) { ol = audL; orr = audR; }
@@ -288,6 +339,7 @@ public:
 private:
     double fs = 48000; int maxDelay = 1; Splitter sp[2], spExt[2]; BandState bs[kMaxBands]; DelayLine dryDl[2];
     double agIn = 1e-9, agOut = 1e-9, agGain = 1.0, dynM = 0.0;
+    ShelfChain chA[2], chM, chS; int dynCnt = 0;
 };
 
 } // namespace titmb
