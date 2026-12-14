@@ -421,7 +421,19 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
         if (std::hypot (pt.x - cx, pt.y - zeroY()) < 10.f)
         { selectBand (s); takeSnap(); drag = MoveBand; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragRange0 = proc.getParam (bandId (s, "range")); dragType0 = (int) proc.getParam (bandId (s, "type")); dragStartY = (int) pt.y; return; }
     }
-    { int za = -1, zb = -1; if (zipperAt (pt, za, zb)) { proc.pushUndo(); setPairUnlinked (za, zb, ! pairUnlinked (za, zb)); repaint(); return; } }   // cremallera: separa / une dos bandas pegadas
+    { int za = -1, zb = -1; if (zipperAt (pt, za, zb))
+    {
+        proc.pushUndo();
+        if (! pairUnlinked (za, zb))
+        {   // al separar se abre un hueco enseguida (8 px a cada lado del cruce), sin tener que arrastrar la banda
+            const float x0 = freqToX (hi (za));
+            const double fa = std::max (lo (za) * 1.12, xToFreq (x0 - 8.f)), fb = std::min (hi (zb) / 1.12, xToFreq (x0 + 8.f));
+            if (fa < fb) { proc.setParam (bandId (za, "hi"), (float) fa); proc.setParam (bandId (zb, "lo"), (float) fb); }
+            setPairUnlinked (za, zb, true);
+        }
+        else setPairUnlinked (za, zb, false);
+        repaint(); return;
+    } }   // cremallera: separa / une dos bandas pegadas
     for (int s : activeSlots())   // bordes (crossovers) y su pendiente
     {
         const double edges[2] = { lo (s), hi (s) };
