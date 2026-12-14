@@ -67,7 +67,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMbProcessor::createLayout
     }
     C ("audition", "Audition", { "Off", "Band 1", "Band 2", "Band 3", "Band 4", "Band 5", "Band 6" }, 0);
     C ("os", "Oversampling", { "Off", "2x", "4x", "8x" }, juce::jlimit (0, 3, TitMbProcessor::settingInt ("defOs", 0)));
-    C ("phase", "Phase mode", { "Dynamic", "Linear", "Minimum" }, juce::jlimit (0, 2, TitMbProcessor::settingInt ("defPhase", 0)));
+    C ("phase", "Phase mode", { "Minimum", "Linear", "Minimum" }, juce::jlimit (0, 2, TitMbProcessor::settingInt ("defPhase", 2)));   // el valor 0 (antes "dinamica / optimizada") se conserva por compatibilidad con proyectos guardados y suena igual que la minima
     F ("slope", "Crossover slope", 24.f, 96.f, 24.f, 1.f, 0.1f);
     F ("drywet", "Dry/Wet", 0.f, 100.f, 100.f, 1.f, 1.f);
     B ("autogain", "Autogain", settingInt ("autogain", 0) != 0);
