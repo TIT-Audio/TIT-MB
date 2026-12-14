@@ -306,8 +306,8 @@ void TitMbEditor::showSettings()
         juce::PopupMenu o; const int curOs = TitMbProcessor::settingInt ("defOs", 0); const juce::String osn[4] = { tr ("Sin sobremuestreo", "No oversampling"), "x2", "x4", "x8" };
         for (int i = 0; i < 4; ++i) o.addItem (50 + i, osn[i] + (i == 0 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, curOs == i);
         s.addSubMenu (tr ("Sobremuestreo", "Oversampling"), o);
-        { juce::PopupMenu f; const int curPh = [] { const int v = TitMbProcessor::settingInt ("defPhase", 2); return v == 1 ? 1 : (v == 3 ? 3 : 2); }();   // 0 (la antigua "optimizada") era identica a la minima: se trata como minima
-          f.addItem (72, tr ("Minima  (por defecto)", "Minimum  (default)"), true, curPh == 2); f.addItem (71, tr ("Lineal", "Linear"), true, curPh == 1); f.addItem (75, tr ("Dinamica", "Dynamic"), true, curPh == 3);
+        { juce::PopupMenu f; const int curPh = [] { const int v = TitMbProcessor::settingInt ("defPhase", 3); return v == 1 ? 1 : (v == 3 ? 3 : 2); }();   // 0 (la antigua "optimizada") era identica a la minima: se trata como minima
+          f.addItem (72, tr ("Minima", "Minimum"), true, curPh == 2); f.addItem (71, tr ("Lineal", "Linear"), true, curPh == 1); f.addItem (75, tr ("Dinamica  (por defecto)", "Dynamic  (default)"), true, curPh == 3);
           s.addSubMenu (tr ("Fase", "Phase"), f); }
         { juce::PopupMenu l; const int curLk = TitMbProcessor::settingInt ("defLook", 0);
           l.addItem (73, tr ("Lookahead apagado", "Lookahead off") + tr ("  (por defecto)", "  (default)"), true, curLk == 0); l.addItem (74, tr ("Lookahead encendido", "Lookahead on"), true, curLk == 1);
