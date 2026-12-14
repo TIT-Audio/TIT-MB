@@ -567,7 +567,11 @@ void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
     {   // mover la banda entera: empuja a todas las vecinas pegadas y se acorta contra 20 Hz / 20 kHz
         if (! ep) return; const juce::MouseEvent& e = *ep;
         const double oct = (e.position.x - e.getMouseDownPosition().x) / (double) d.getWidth() * std::log2 (1000.0);
-        const double f = std::pow (2.0, oct);
+        double f = std::pow (2.0, oct);
+        {   // una banda que NO estaba pegada a su vecina se detiene contra ella (iman: se pega y ya no la empuja ni la achica)
+            if (below >= 0 && ! tchBelow) { const double lim = snapHi[below] / dragLo0; if (std::abs (freqToX (dragLo0 * f) - freqToX (snapHi[below])) < 8.f || f < lim) f = std::max (f, lim); }
+            if (above >= 0 && ! tchAbove) { const double lim = snapLo[above] / dragHi0; if (std::abs (freqToX (dragHi0 * f) - freqToX (snapLo[above])) < 8.f || f > lim) f = std::min (f, lim); }
+        }
         double nlo = std::max (dragLo0 * f, minE), nhi = std::min (dragHi0 * f, maxE);
         if (nhi < nlo * 1.12) { if (f < 1.0) nhi = nlo * 1.12; else nlo = nhi / 1.12; }
         setLoHi (dragSlot, nlo, nhi);
@@ -578,7 +582,9 @@ void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
     else if (drag == EdgeLo)
     {
         double f = forceF > 0 ? forceF : xToFreq (x); if (forceF <= 0 && std::abs (freqToX (20.0) - x) < 6.f) f = 20.0;
-        f = std::max (minE, std::min (dragHi0 / 1.12, f)); proc.setParam (key ("lo"), (float) f);
+        f = std::max (minE, std::min (dragHi0 / 1.12, f));
+        if (below >= 0 && ! tchBelow) { const double lim = snapHi[below]; if (std::abs (freqToX (f) - freqToX (lim)) < 8.f || f < lim) f = lim; }   // iman: se detiene en el borde de la vecina y se pega, sin empujarla
+        proc.setParam (key ("lo"), (float) f);
         pushChain (below, f, tchBelow, true);
         tipText = tr ("Banda ", "Band ") + juce::String (dragSlot + 1) + tr (" Cruce bajo ", " Low Crossover ") + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
         layoutPanel();
@@ -586,7 +592,9 @@ void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
     else if (drag == EdgeHi)
     {
         double f = forceF > 0 ? forceF : xToFreq (x); if (forceF <= 0 && std::abs (freqToX (20000.0) - x) < 6.f) f = 20000.0;
-        f = std::min (maxE, std::max (dragLo0 * 1.12, f)); proc.setParam (key ("hi"), (float) f);
+        f = std::min (maxE, std::max (dragLo0 * 1.12, f));
+        if (above >= 0 && ! tchAbove) { const double lim = snapLo[above]; if (std::abs (freqToX (f) - freqToX (lim)) < 8.f || f > lim) f = lim; }   // iman: se detiene en el borde de la vecina y se pega, sin empujarla
+        proc.setParam (key ("hi"), (float) f);
         pushChain (above, f, tchAbove, false);
         tipText = tr ("Banda ", "Band ") + juce::String (dragSlot + 1) + tr (" Cruce alto ", " High Crossover ") + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
         layoutPanel();
