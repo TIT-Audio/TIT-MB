@@ -95,6 +95,6 @@ private:
     std::atomic<bool> linReady { false }, linWanted { false }; juce::dsp::ProcessSpec linSpec { 48000.0, 512, 1 };
     void buildLinConv();
     // sobremuestreo x2/x4/x8 (FIR de fase lineal, latencia informada)
-    std::unique_ptr<juce::dsp::Oversampling<float>> osMain[3], osExt[3]; int lastOs = -1;
+    std::unique_ptr<juce::dsp::Oversampling<float>> osMain[3], osExt[3], osBand[3]; int lastOs = -1;   // osBand: sube cada banda ya filtrada en fase lineal (el FIR va a la frecuencia base) al mismo sobremuestreo que la senal principal
     juce::AudioBuffer<float> osExtBuf;
 };

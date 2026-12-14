@@ -111,7 +111,8 @@ void TitMbProcessor::prepareToPlay (double sr, int bs)
     {
         osMain[i] = std::make_unique<juce::dsp::Oversampling<float>> (2, (size_t) (i + 1), juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
         osExt[i] = std::make_unique<juce::dsp::Oversampling<float>> (2, (size_t) (i + 1), juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
-        osMain[i]->initProcessing ((size_t) curBlock); osExt[i]->initProcessing ((size_t) curBlock);
+        osBand[i] = std::make_unique<juce::dsp::Oversampling<float>> ((size_t) titmb::kMaxBands * 2, (size_t) (i + 1), juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+        osMain[i]->initProcessing ((size_t) curBlock); osExt[i]->initProcessing ((size_t) curBlock); osBand[i]->initProcessing ((size_t) curBlock);
     }
     linReady = false; linWanted = false; linSpec = juce::dsp::ProcessSpec { sr, (juce::uint32) curBlock, 1 };
     for (auto& row : linConv) for (auto& cv : row) cv.reset();
@@ -255,11 +256,12 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         if (useOs != (lastOs > 0) || (useOs && osIdx != lastOs) || (!useOs && lastOs != 0)) { lastOs = useOs ? osIdx : 0; engine.prepare (sampleRate * (useOs ? fct : 1)); lastLatency = -1; linNSeg = -1; }
         const int phIdx = (int) rp ("phase")->load(); p.phaseMode = phIdx == 0 ? 2 : 0;
         if (phIdx == 1 && ! linReady.load()) { linWanted = true; triggerAsyncUpdate(); }   // aun sin convoluciones: se crean en el hilo de mensajes y mientras tanto suena en fase minima
-        const bool lin = phIdx == 1 && !useOs && n <= curBlock && linReady.load();
+        const bool lin = phIdx == 1 && n <= curBlock && linReady.load();   // fase lineal tambien con sobremuestreo: el FIR de cada banda se aplica a la frecuencia base y luego cada banda se sube al mismo sobremuestreo (antes, con sobremuestreo, caia en fase minima y las bandas quedaban desfasadas: picos)
         const float* const* lb = nullptr;
+        const float* linPtrUp[titmb::kMaxBands * 2] = {};
         if (lin)
         {
-            p.phaseMode = 1; p.linDelay = kLinN / 2; ensureLinear (p);
+            p.phaseMode = 1; p.linDelay = (kLinN / 2) * (useOs ? fct : 1); ensureLinear (p);
             for (int k = 0; k < p.nBands; ++k)
                 for (int c = 0; c < 2; ++c)
                 {
@@ -268,6 +270,13 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                     juce::dsp::ProcessContextReplacing<float> ctx (blk); linConv[k][c]->process (ctx); linPtr[2 * k + c] = d;
                 }
             lb = linPtr;
+            if (useOs)
+            {
+                juce::dsp::AudioBlock<float> bb (linBuf.getArrayOfWritePointers(), (size_t) (2 * p.nBands), (size_t) n);
+                auto bu = osBand[osIdx - 1]->processSamplesUp (bb);
+                for (int k = 0; k < 2 * p.nBands; ++k) linPtrUp[k] = bu.getChannelPointer ((size_t) k);
+                lb = linPtrUp;
+            }
         }
         int lat = 0;
         if (useOs)
@@ -282,7 +291,7 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 auto eup = osExt[osIdx - 1]->processSamplesUp (eb); eU[0] = eup.getChannelPointer (0); eU[1] = eup.getChannelPointer (1);
             }
             lat = (engine.latencySamples (p) + fct - 1) / fct + (int) std::lround (osMain[osIdx - 1]->getLatencyInSamples());
-            engine.process (up.getChannelPointer (0), up.getChannelPointer (1), eU[0], eU[1], (int) up.getNumSamples(), p, nullptr);
+            engine.process (up.getChannelPointer (0), up.getChannelPointer (1), eU[0], eU[1], (int) up.getNumSamples(), p, lin ? lb : nullptr);
             osMain[osIdx - 1]->processSamplesDown (blk);
         }
         else
