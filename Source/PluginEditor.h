@@ -93,9 +93,10 @@ private:
 
     TitMbProcessor& proc; MbLook look;
     juce::Image bg;
-    titspec::StereoSpectrum specPre, specPost; double specSr = 0;
+    titspec::StereoSpectrum specPre, specPost, specSc; double specSr = 0;
+    bool scView = false;   // ver tambien la senal del sidechain externo en el analizador
     ControlPanel panel;
-    juce::TextButton bPreset, bAB, bCopy, bUndo, bRedo, bSettings, bAnalyzer, bLook, bSlope, bAuto, bScale, bPhase, bOs;
+    juce::TextButton bPreset, bAB, bCopy, bUndo, bRedo, bSettings, bAnalyzer, bLook, bSlope, bAuto, bScale, bPhase, bOs, bScView;
     juce::Slider sWet, sOut; juce::Label lWet, lOut;
     int selected = -1; int analyzerMode = 3;   // 0 off, 1 pre, 2 post, 3 pre+post
     bool fftMode = false; double gScale = 12.0;

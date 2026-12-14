@@ -154,6 +154,8 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     btn (bRedo, ">", [this] { proc.redo(); });
     btn (bSettings, "Ajustes", [this] { showSettings(); });
     btn (bAnalyzer, "", [this] { analyzerMode = (analyzerMode + 1) % 4; TitMbProcessor::setSettingInt ("analyzerView", analyzerMode); });
+    btn (bScView, "", [this] { scView = ! scView; proc.scViewOn.store (scView); TitMbProcessor::setSettingInt ("analyzerSc", scView ? 1 : 0); });
+    scView = TitMbProcessor::settingInt ("analyzerSc", 0) == 1; proc.scViewOn.store (scView);
     btn (bLook, "Lookahead", [this] { proc.pushUndo(); proc.setParam ("lookon", proc.getParam ("lookon") > 0.5f ? 0.f : 1.f); });
     btn (bPhase, "", [this] { proc.pushUndo(); proc.setParam ("phase", (float) (((int) proc.getParam ("phase") + 1) % 3)); });
     btn (bOs, "", [this] { proc.pushUndo(); proc.setParam ("os", (float) (((int) proc.getParam ("os") + 1) % 4)); });
@@ -669,11 +671,13 @@ bool TitMbEditor::keyPressed (const juce::KeyPress& k)
 void TitMbEditor::timerCallback()
 {
     const double sr = proc.sampleRate.load();
-    if (sr != specSr) { specSr = sr; specPre.prepare (sr); specPost.prepare (sr); }
+    if (sr != specSr) { specSr = sr; specPre.prepare (sr); specPost.prepare (sr); specSc.prepare (sr); }
     auto pull = [] (juce::AbstractFifo& f, std::vector<float>& bl, std::vector<float>& br, titspec::StereoSpectrum& sp) {
         int s1, z1, s2, z2; f.prepareToRead (f.getNumReady(), s1, z1, s2, z2);
         for (int i = 0; i < z1; ++i) sp.push (bl[(size_t) (s1 + i)], br[(size_t) (s1 + i)]); for (int i = 0; i < z2; ++i) sp.push (bl[(size_t) (s2 + i)], br[(size_t) (s2 + i)]); f.finishedRead (z1 + z2); };
     pull (proc.preFifo, proc.preBuf, proc.preBufR, specPre); pull (proc.postFifo, proc.postBuf, proc.postBufR, specPost);
+    if (scView) { pull (proc.scFifo, proc.scBuf, proc.scBufR, specSc); specSc.update (17.f / 30.f); }
+    else { int s1, z1, s2, z2; proc.scFifo.prepareToRead (proc.scFifo.getNumReady(), s1, z1, s2, z2); proc.scFifo.finishedRead (z1 + z2); }
     // misma caida que TIT METER con Release 1000 ms (17 dB/s)
     if (analyzerMode == 1 || analyzerMode == 3) specPre.update (17.f / 30.f);
     if (analyzerMode == 2 || analyzerMode == 3) specPost.update (17.f / 30.f);
@@ -686,6 +690,7 @@ void TitMbEditor::timerCallback()
     bSettings.setButtonText (tr ("Ajustes", "Settings")); lOut.setText (tr ("Salida", "Output"), juce::dontSendNotification);
     bAB.setButtonText (proc.currentAB() == 0 ? "A" : "B"); bUndo.setEnabled (proc.canUndo()); bRedo.setEnabled (proc.canRedo());
     bPreset.setButtonText (presetName.isNotEmpty() ? presetName : "Preset"); { juce::Font f (juce::FontOptions (13.f)); bPreset.setSize (juce::jlimit (50, 150, juce::GlyphArrangement::getStringWidthInt (f, bPreset.getButtonText()) + 18), 26); }
+    bScView.setButtonText (scView ? tr ("SC externo: Si", "Ext SC: On") : tr ("SC externo: No", "Ext SC: Off")); bScView.setTooltip (tr ("Muestra en el analizador la senal del sidechain externo (azul) junto a la entrada, para ver las colisiones", "Shows the external sidechain signal (blue) in the analyzer next to the input, to see collisions"));
     static const char* an[4] = { "Off", "Pre", "Post", "Pre+Post" }; bAnalyzer.setButtonText (tr ("Analizador: ", "Analyzer: ") + an[analyzerMode]);
     { const juce::String os[4] = { tr ("Sobremuestreo: no", "Oversampling: off"), tr ("Sobremuestreo x2", "Oversampling x2"), tr ("Sobremuestreo x4", "Oversampling x4"), tr ("Sobremuestreo x8", "Oversampling x8") }; bOs.setButtonText (os[juce::jlimit (0, 3, (int) proc.getParam ("os"))]); }
     { const juce::String ph[3] = { tr ("Fase: optimizada", "Phase: optimised"), tr ("Fase: lineal", "Phase: linear"), tr ("Fase: minima", "Phase: minimum") }; bPhase.setButtonText (ph[juce::jlimit (0, 2, (int) proc.getParam ("phase"))]); }
@@ -704,7 +709,7 @@ void TitMbEditor::resized()
     { juce::Font f (juce::FontOptions (13.f)); const int pw = juce::jlimit (50, 150, juce::GlyphArrangement::getStringWidthInt (f, bPreset.getButtonText()) + 18); bPreset.setBounds (182, 8, pw, 26); } bSettings.setBounds (w - 90, 8, 80, 26);
     const int fy1 = h - 62, fy2 = h - 32;   // dos filas: botones arriba, Dry/Wet y Salida abajo (nada se solapa)
     int x = 10; auto put = [&] (juce::Component& b, int wd) { b.setBounds (x, fy1, wd, 26); x += wd + 6; };
-    put (bAnalyzer, 160); put (bLook, 100); put (bSlope, 170); put (bAuto, 90); put (bPhase, 150); put (bOs, 170);
+    put (bAnalyzer, 160); put (bLook, 100); put (bSlope, 170); put (bAuto, 90); put (bPhase, 150); put (bOs, 170); put (bScView, 110);
     bScale.setBounds (bSettings.getX() - 68, bSettings.getY(), 62, bSettings.getHeight());   // en la barra de arriba, a la izquierda de ajustes: ya no tapa el boton S de las bandas agudas
     lWet.setBounds (10, fy2, 70, 26); sWet.setBounds (84, fy2, 220, 26); lOut.setBounds (330, fy2, 60, 26); sOut.setBounds (394, fy2, 200, 26);
     layoutPanel();
@@ -735,6 +740,7 @@ void TitMbEditor::drawAnalyzer (juce::Graphics& g, const juce::Rectangle<float>&
     };
     if (analyzerMode == 1 || analyzerMode == 3) draw (specPre, juce::Colour (0xffb0b0c0), analyzerMode == 1);
     if (analyzerMode == 2 || analyzerMode == 3) draw (specPost, juce::Colour (0xffff4fc3), true);
+    if (scView && proc.extScActive.load()) draw (specSc, juce::Colour (0xff4fc3ff), false);   // sidechain externo (azul)
 }
 
 void TitMbEditor::paint (juce::Graphics& g)

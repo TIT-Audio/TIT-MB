@@ -258,9 +258,9 @@ public:
                 else if (bp.active) { const double g = db2lin (bp.dyn.gainDb); out[0] *= g; out[1] *= g; }
                 const bool off = !bp.active || bp.mute || (anySolo && !bp.solo);
                 if (off) { out[0] = out[1] = 0; }
+                sumAuL += au[0]; sumAuR += au[1];   // bandas sin procesar: la entrada con la misma fase que la salida del divisor (para el Dry/Wet)
                 if (dynBlend)
                 {
-                    sumAuL += au[0]; sumAuR += au[1];
                     if (off) actMax = 1.0;
                     else for (int c = 0; c < 2; ++c) if (std::fabs (au[c]) > 1e-6) actMax = std::max (actMax, std::min (1.0, std::fabs (lin2db (std::fabs (out[c] / au[c]))) / 0.25));
                 }
@@ -273,7 +273,10 @@ public:
                 sumL += (1.0 - dynM) * (dryDl[0].tap (Ltot) - sumAuL); sumR += (1.0 - dynM) * (dryDl[1].tap (Ltot) - sumAuR);
             }
             const double dl = dryDl[0].tap (Ltot), dr = dryDl[1].tap (Ltot);
-            double ol = sumL * wet + dl * (1 - wet), orr = sumR * wet + dr * (1 - wet);
+            // Dry/Wet: la parte seca es la suma de las bandas sin procesar (misma fase que la humeda); mezclar con la entrada exacta cancelaba y coloreaba al mover el mando. En fase lineal ya coincide con la entrada retrasada
+            const bool linPath = p.phaseMode == 1 && linBands != nullptr;
+            const double dryL = linPath ? dl : sumAuL, dryR = linPath ? dr : sumAuR;
+            double ol = sumL * wet + dryL * (1 - wet), orr = sumR * wet + dryR * (1 - wet);
             if (p.audSeg >= 0 && p.audSeg < nb) { ol = audL; orr = audR; }
             if (p.autogain) { agIn = agC * agIn + (1 - agC) * (dl * dl + dr * dr); agOut = agC * agOut + (1 - agC) * (ol * ol + orr * orr);
                 const double want = std::sqrt (agIn / std::max (agOut, 1e-18)); agGain += 0.0005 * (std::min (want, 8.0) - agGain); ol *= agGain; orr *= agGain; }

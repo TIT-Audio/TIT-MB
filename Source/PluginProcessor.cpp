@@ -233,6 +233,12 @@ void TitMbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     }
 
     Params p; int segToSlot[kMaxBands]; const int ns = buildEngineParams (p, segToSlot);
+    extScActive.store (eL != nullptr, std::memory_order_relaxed);
+    if (eL != nullptr && scViewOn.load (std::memory_order_relaxed))
+    { int s1, z1, s2, z2; scFifo.prepareToWrite (n, s1, z1, s2, z2);
+      for (int i = 0; i < z1; ++i) { scBuf[(size_t) (s1 + i)] = eL[i]; scBufR[(size_t) (s1 + i)] = eR[i]; }
+      for (int i = 0; i < z2; ++i) { scBuf[(size_t) (s2 + i)] = eL[z1 + i]; scBufR[(size_t) (s2 + i)] = eR[z1 + i]; }
+      scFifo.finishedWrite (z1 + z2); }
 
     // analizador: entrada (pre), canales L y R por separado (como TIT METER)
     { int s1, z1, s2, z2; preFifo.prepareToWrite (n, s1, z1, s2, z2);

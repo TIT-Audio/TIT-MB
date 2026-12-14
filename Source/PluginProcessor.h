@@ -62,7 +62,9 @@ public:
     std::atomic<float> grDb[titmb::kMaxUserBands];   // ganancia aplicada por banda (dB, - = reduce)
     std::atomic<float> inPeakDb { -120.f }, outPeakDb { -120.f };
     std::atomic<double> sampleRate { 48000.0 };
-    juce::AbstractFifo preFifo { 65536 }, postFifo { 65536 };
+    juce::AbstractFifo preFifo { 65536 }, postFifo { 65536 }, scFifo { 65536 };   // scFifo: entrada de sidechain externo para el analizador (solo si se pide verla)
+    std::vector<float> scBuf = std::vector<float> (65536), scBufR = std::vector<float> (65536);
+    std::atomic<bool> scViewOn { false }, extScActive { false };
     std::vector<float> preBuf = std::vector<float> (65536), postBuf = std::vector<float> (65536), preBufR = std::vector<float> (65536), postBufR = std::vector<float> (65536);
     int editorWidth = 1100, editorHeight = 680;
 
