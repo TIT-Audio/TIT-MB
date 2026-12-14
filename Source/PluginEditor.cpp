@@ -421,6 +421,7 @@ void TitMbEditor::mouseDown (const juce::MouseEvent& e)
         if (std::hypot (pt.x - cx, pt.y - zeroY()) < 10.f)
         { selectBand (s); takeSnap(); drag = MoveBand; dragSlot = s; dragLo0 = lo (s); dragHi0 = hi (s); dragRange0 = proc.getParam (bandId (s, "range")); dragType0 = (int) proc.getParam (bandId (s, "type")); dragStartY = (int) pt.y; return; }
     }
+    { int za = -1, zb = -1; if (zipperAt (pt, za, zb)) { proc.pushUndo(); setPairUnlinked (za, zb, ! pairUnlinked (za, zb)); repaint(); return; } }   // cremallera: separa / une dos bandas pegadas
     for (int s : activeSlots())   // bordes (crossovers) y su pendiente
     {
         const double edges[2] = { lo (s), hi (s) };
@@ -461,6 +462,22 @@ double TitMbEditor::bandMag (int s, double f) const
     return m;
 }
 
+// Cremallera: dos bandas pegadas (borde alto de a = borde bajo de b) se mueven juntas mientras esten "unidas"; la cremallera de arriba las separa (y las vuelve a unir). Se guarda en el estado del plugin.
+bool TitMbEditor::pairUnlinked (int a, int b) const { return ("," + proc.apvts.state.getProperty ("unlinked").toString() + ",").contains ("," + juce::String (a) + "-" + juce::String (b) + ","); }
+void TitMbEditor::setPairUnlinked (int a, int b, bool u)
+{
+    juce::StringArray v = juce::StringArray::fromTokens (proc.apvts.state.getProperty ("unlinked").toString(), ",", ""); v.removeEmptyStrings();
+    const juce::String key = juce::String (a) + "-" + juce::String (b); v.removeString (key); if (u) v.add (key);
+    proc.apvts.state.setProperty ("unlinked", v.joinIntoString (","), nullptr);
+}
+juce::Rectangle<float> TitMbEditor::zipperRect (int a) const { const auto d = dispArea(); return { freqToX (hi (a)) - 9.f, d.getY() + 4.f, 18.f, 18.f }; }
+bool TitMbEditor::zipperAt (juce::Point<float> pt, int& a, int& b) const
+{
+    for (int x : activeSlots()) for (int y : activeSlots())
+        if (x != y && std::abs (hi (x) - lo (y)) < 1.0 && zipperRect (x).expanded (2.f).contains (pt)) { a = x; b = y; return true; }
+    return false;
+}
+
 // Empuja la cadena de bandas pegadas hacia abajo (downward) o hacia arriba a partir de un borde en 'edge' (siempre con respecto a las posiciones al empezar el arrastre).
 void TitMbEditor::pushChain (int sl, double edge, bool touching, bool downward)
 {
@@ -478,7 +495,7 @@ void TitMbEditor::pushChain (int sl, double edge, bool touching, bool downward)
             if (! downward && snapLo[o] >= snapHi[sl] - 1.0 && (nb < 0 || snapLo[o] < snapLo[nb])) nb = o;
         }
         if (nb < 0) break;
-        touching = downward ? snapHi[nb] >= snapLo[sl] - 1.0 : snapLo[nb] <= snapHi[sl] + 1.0;
+        touching = (downward ? snapHi[nb] >= snapLo[sl] - 1.0 : snapLo[nb] <= snapHi[sl] + 1.0) && ! (downward ? pairUnlinked (nb, sl) : pairUnlinked (sl, nb));
         p = downward ? nlo : nhi; sl = nb;
     }
 }
@@ -557,7 +574,7 @@ void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
     int below = -1, above = -1;
     for (int o = 0; o < titmb::kMaxUserBands; ++o) if (snapOn[o] && o != dragSlot)
     { if (snapHi[o] <= dragLo0 + 1.0 && (below < 0 || snapHi[o] > snapHi[below])) below = o; if (snapLo[o] >= dragHi0 - 1.0 && (above < 0 || snapLo[o] < snapLo[above])) above = o; }
-    const bool tchBelow = below >= 0 && snapHi[below] >= dragLo0 - 1.0, tchAbove = above >= 0 && snapLo[above] <= dragHi0 + 1.0;
+    const bool tchBelow = below >= 0 && snapHi[below] >= dragLo0 - 1.0 && ! pairUnlinked (below, dragSlot), tchAbove = above >= 0 && snapLo[above] <= dragHi0 + 1.0 && ! pairUnlinked (dragSlot, above);
     // cuantas bandas hay encadenadas (pegadas) por debajo y por encima: fijan hasta donde se puede empujar
     int nDown = 0, nUp = 0;
     { int sl = below; bool t = tchBelow; while (sl >= 0 && t) { ++nDown; int nb = -1; for (int o = 0; o < titmb::kMaxUserBands; ++o) if (snapOn[o] && o != sl && snapHi[o] <= snapLo[sl] + 1.0 && (nb < 0 || snapHi[o] > snapHi[nb])) nb = o; t = nb >= 0 && snapHi[nb] >= snapLo[sl] - 1.0; sl = nb; } }
@@ -568,9 +585,9 @@ void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
         if (! ep) return; const juce::MouseEvent& e = *ep;
         const double oct = (e.position.x - e.getMouseDownPosition().x) / (double) d.getWidth() * std::log2 (1000.0);
         double f = std::pow (2.0, oct);
-        {   // una banda que NO estaba pegada a su vecina se detiene contra ella (iman: se pega y ya no la empuja ni la achica)
-            if (below >= 0 && ! tchBelow) { const double lim = snapHi[below] / dragLo0; if (std::abs (freqToX (dragLo0 * f) - freqToX (snapHi[below])) < 8.f || f < lim) f = std::max (f, lim); }
-            if (above >= 0 && ! tchAbove) { const double lim = snapLo[above] / dragHi0; if (std::abs (freqToX (dragHi0 * f) - freqToX (snapLo[above])) < 8.f || f > lim) f = std::min (f, lim); }
+        {   // iman: al acercarse a una vecina no unida la banda se pega a su borde; si se sigue moviendo el raton se despega y sigue (empujando a la vecina)
+            if (below >= 0 && ! tchBelow) { const double lim = snapHi[below]; const float dx = freqToX (dragLo0 * f) - freqToX (lim); if (dx >= 0.f ? dx < 8.f : dx > -10.f) f = lim / dragLo0; }
+            if (above >= 0 && ! tchAbove) { const double lim = snapLo[above]; const float dx = freqToX (lim) - freqToX (dragHi0 * f); if (dx >= 0.f ? dx < 8.f : dx > -10.f) f = lim / dragHi0; }
         }
         double nlo = std::max (dragLo0 * f, minE), nhi = std::min (dragHi0 * f, maxE);
         if (nhi < nlo * 1.12) { if (f < 1.0) nhi = nlo * 1.12; else nlo = nhi / 1.12; }
@@ -583,7 +600,7 @@ void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
     {
         double f = forceF > 0 ? forceF : xToFreq (x); if (forceF <= 0 && std::abs (freqToX (20.0) - x) < 6.f) f = 20.0;
         f = std::max (minE, std::min (dragHi0 / 1.12, f));
-        if (below >= 0 && ! tchBelow) { const double lim = snapHi[below]; if (std::abs (freqToX (f) - freqToX (lim)) < 8.f || f < lim) f = lim; }   // iman: se detiene en el borde de la vecina y se pega, sin empujarla
+        if (below >= 0 && ! tchBelow) { const double lim = snapHi[below]; const float dx = freqToX (f) - freqToX (lim); if (dx >= 0.f ? dx < 8.f : dx > -10.f) f = lim; }   // iman: se pega al borde de la vecina; si se sigue moviendo se despega
         proc.setParam (key ("lo"), (float) f);
         pushChain (below, f, tchBelow, true);
         tipText = tr ("Banda ", "Band ") + juce::String (dragSlot + 1) + tr (" Cruce bajo ", " Low Crossover ") + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
@@ -593,7 +610,7 @@ void TitMbEditor::applyDrag (const juce::MouseEvent* ep, float x, double forceF)
     {
         double f = forceF > 0 ? forceF : xToFreq (x); if (forceF <= 0 && std::abs (freqToX (20000.0) - x) < 6.f) f = 20000.0;
         f = std::min (maxE, std::max (dragLo0 * 1.12, f));
-        if (above >= 0 && ! tchAbove) { const double lim = snapLo[above]; if (std::abs (freqToX (f) - freqToX (lim)) < 8.f || f > lim) f = lim; }   // iman: se detiene en el borde de la vecina y se pega, sin empujarla
+        if (above >= 0 && ! tchAbove) { const double lim = snapLo[above]; const float dx = freqToX (lim) - freqToX (f); if (dx >= 0.f ? dx < 8.f : dx > -10.f) f = lim; }   // iman: se pega al borde de la vecina; si se sigue moviendo se despega
         proc.setParam (key ("hi"), (float) f);
         pushChain (above, f, tchAbove, false);
         tipText = tr ("Banda ", "Band ") + juce::String (dragSlot + 1) + tr (" Cruce alto ", " High Crossover ") + juce::String (f, 2) + " Hz"; tipX = freqToX (f);
@@ -651,6 +668,12 @@ void TitMbEditor::mouseUp (const juce::MouseEvent& e) { if (dragSlope && (drag =
         const int sl = dragSlot; const bool hiE = drag == EdgeHi; const double ed = hiE ? hi (sl) : lo (sl); drag = NoDrag; dragSlope = false; slopeTipOn = false; tipText = {};
         askNumber ({ (int) freqToX (ed) - 40, (int) zeroY() - 40, 80, 22 }, juce::String ((double) proc.getParam (bandId (sl, hiE ? "shi" : "slo")), 1), [this, sl, hiE] (double v) { proc.pushUndo(); setEdgeSlope (sl, hiE, v); repaint(); });
         repaint(); return; }
+  if ((drag == EdgeLo || drag == EdgeHi || drag == MoveBand) && dragSlot >= 0 && e.getDistanceFromDragStart() >= 3)
+  {   // si al soltar el borde ha quedado pegado al de una vecina (iman), vuelven a estar unidas
+      for (int o : activeSlots()) if (o != dragSlot)
+      {   if (std::abs (hi (o) - lo (dragSlot)) < 1.0 && pairUnlinked (o, dragSlot)) setPairUnlinked (o, dragSlot, false);
+          if (std::abs (hi (dragSlot) - lo (o)) < 1.0 && pairUnlinked (dragSlot, o)) setPairUnlinked (dragSlot, o, false); }
+  }
   if (rubber) { rubber = false; if (! rubberMoved) createBandAt (xToFreq (rubberX0)); repaint(); return; } tipText = {}; drag = NoDrag; dragSlope = false; slopeTipOn = false; hoverSlot = -1; repaint(); }
 void TitMbEditor::mouseMove (const juce::MouseEvent& e)
 {
@@ -835,6 +858,17 @@ void TitMbEditor::paint (juce::Graphics& g)
             const float ex = freqToX (e); g.setColour (juce::Colour (0xe0202024)); g.fillRoundedRectangle (ex - 8.f, zy - 8.f, 16.f, 16.f, 4.f); g.setColour (kOrange); g.drawRoundedRectangle (ex - 8.f, zy - 8.f, 16.f, 16.f, 4.f, 1.3f);
             juce::Path ch; ch.startNewSubPath (ex - 4.f, zy + 2.5f); ch.lineTo (ex, zy - 3.f); ch.lineTo (ex + 4.f, zy + 2.5f); g.strokePath (ch, juce::PathStrokeType (1.5f));
         }
+    }
+    for (int a : activeSlots()) for (int b : activeSlots())
+    {   // cremallera de las bandas pegadas (arriba): unidas = dientes cerrados (naranja); separadas = abiertos (gris); un clic las separa / une
+        if (a == b || std::abs (hi (a) - lo (b)) >= 1.0) continue;
+        const auto r = zipperRect (a); const bool un = pairUnlinked (a, b);
+        g.setColour (juce::Colour (0xe0202024)); g.fillRoundedRectangle (r, 4.f);
+        g.setColour (un ? juce::Colour (0xff8a8a94) : kOrange); g.drawRoundedRectangle (r, 4.f, 1.f);
+        const float cx = r.getCentreX(), gap = un ? 2.8f : 0.f;
+        for (int t = 0; t < 4; ++t)
+        {   const float y = r.getY() + 3.5f + (float) t * 3.6f;
+            g.drawLine (cx - 3.2f - gap, y, cx - gap, y, 1.2f); g.drawLine (cx + gap, y + 1.8f, cx + 3.2f + gap, y + 1.8f, 1.2f); }
     }
     if (tipText.isNotEmpty())
     {
