@@ -1,6 +1,6 @@
 # TIT MB
 
-**Free multiband compressor / expander (VST3, AU)** with up to 6 bands, four kinds of dynamics per band and three phase modes, including a **Dynamic Phase** mode with zero latency. Free, open source (AGPLv3), no registration, no ads.
+**Free multiband compressor / expander (VST3, AU)** with up to 6 bands, four kinds of dynamics per band and three phase modes, including a **Dynamic Phase** mode with no latency of its own (only the optional lookahead adds any). Free, open source (AGPLv3), no registration, no ads.
 
 ## Phase modes
 The button next to the oversampling selector cycles through the three modes; Settings → *On startup* chooses the one that new instances start with (**Dynamic** by default).
@@ -42,4 +42,4 @@ All trademarks belong to their owners; TIT MB is not affiliated with or endorsed
 ---
 
 ## Resumen en español
-TIT MB es un compresor/expansor multibanda gratuito (VST3 y AU) con hasta 6 bandas, cuatro tipos de dinámica por banda y tres modos de fase: **Dinámica** (por defecto, sin latencia, sin restos de crossover y sin subir picos), **Lineal** (FIR simétrico, latencia informada) y **Mínima** (IIR sin latencia). Los crossovers se pegan a las bandas vecinas (imán) y la cremallera los separa; doble clic en un borde para escribir los Hz y en la curva del rango para escribir los dB. Ataque 0,1–500 ms, release 1–2500 ms con auto release y suelo anti-distorsión en graves. Idioma por defecto: inglés (cambiable en Ajustes). Licencia AGPLv3.
+TIT MB es un compresor/expansor multibanda gratuito (VST3 y AU) con hasta 6 bandas, cuatro tipos de dinámica por banda y tres modos de fase: **Dinámica** (por defecto, sin latencia propia (solo el lookahead opcional la añade), sin restos de crossover y sin subir picos), **Lineal** (FIR simétrico, latencia informada) y **Mínima** (IIR sin latencia). Los crossovers se pegan a las bandas vecinas (imán) y la cremallera los separa; doble clic en un borde para escribir los Hz y en la curva del rango para escribir los dB. Ataque 0,1–500 ms, release 1–2500 ms con auto release y suelo anti-distorsión en graves. Idioma por defecto: inglés (cambiable en Ajustes). Licencia AGPLv3.
