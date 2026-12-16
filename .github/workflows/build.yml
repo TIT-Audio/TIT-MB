@@ -31,11 +31,8 @@ jobs:
         include:
           - { id: windows,   os: windows-latest }
           - { id: linux,     os: ubuntu-22.04 }
-          # macOS: varias máquinas distintas (GitHub a veces no tiene libre alguna); todas compilan universal y el paquete se queda con el primer zip que llegue. Antes: una sola máquina (GitHub casi nunca da la de Apple Silicon). Compila universal (arm64 + x86_64) y el paso "Check architectures" comprueba que el binario trae las dos.
-          - { id: mac-intel, os: macos-15 }
-          - { id: mac-arm14, os: macos-14 }
+          # macOS: la máquina macos-15-intel es la que GitHub sí da. Compila universal (arm64 + x86_64), sirve para todos los Mac. Compila universal (arm64 + x86_64) y el paso "Check architectures" comprueba que el binario trae las dos.
           - { id: mac-x86,   os: macos-15-intel }
-          - { id: mac-latest, os: macos-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     # un fallo de macOS (p. ej. falta de máquinas de GitHub) no tumba el resto del flujo
