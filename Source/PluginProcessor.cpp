@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <map>
 
 using namespace titmb;
 
@@ -7,21 +8,45 @@ using namespace titmb;
 juce::File TitMbProcessor::settingsFile()
 { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITMB.settings"); }
 
+// los ajustes se guardan en memoria: el editor los consulta decenas de veces por fotograma y antes se abria el archivo en cada consulta
+namespace
+{
+    juce::CriticalSection settingsLock;
+    std::map<juce::String, juce::String> settingsMap;      // clave en minusculas -> valor
+    juce::Time settingsStamp; juce::uint32 settingsChecked = 0; bool settingsLoaded = false;
+    void rebuildSettingsMap (const juce::File& f)
+    {
+        settingsMap.clear();
+        if (f.existsAsFile())
+            for (auto& l : juce::StringArray::fromLines (f.loadFileAsString()))
+                if (l.containsChar ('=')) settingsMap[l.upToFirstOccurrenceOf ("=", false, false).trim().toLowerCase()] = l.fromFirstOccurrenceOf ("=", false, false).trim();
+        settingsStamp = f.existsAsFile() ? f.getLastModificationTime() : juce::Time();
+    }
+}
 juce::String TitMbProcessor::settingStr (const juce::String& key, const juce::String& def)
 {
-    auto f = settingsFile(); if (! f.existsAsFile()) return def;
-    for (auto& l : juce::StringArray::fromLines (f.loadFileAsString()))
-        if (l.upToFirstOccurrenceOf ("=", false, false).trim().equalsIgnoreCase (key)) return l.fromFirstOccurrenceOf ("=", false, false).trim();
-    return def;
+    const juce::ScopedLock sl (settingsLock);
+    const auto now = juce::Time::getMillisecondCounter();
+    if (! settingsLoaded || now - settingsChecked > 500)      // se mira si el archivo cambio, como mucho dos veces por segundo
+    {
+        settingsChecked = now;
+        auto f = settingsFile();
+        const auto stamp = f.existsAsFile() ? f.getLastModificationTime() : juce::Time();
+        if (! settingsLoaded || stamp != settingsStamp) { rebuildSettingsMap (f); settingsLoaded = true; }
+    }
+    auto it = settingsMap.find (key.toLowerCase());
+    return it != settingsMap.end() ? it->second : def;
 }
 void TitMbProcessor::setSettingStr (const juce::String& key, const juce::String& v)
 {
+    const juce::ScopedLock sl (settingsLock);
     auto f = settingsFile(); f.getParentDirectory().createDirectory();
     juce::StringArray out; bool done = false;
     if (f.existsAsFile()) for (auto& l : juce::StringArray::fromLines (f.loadFileAsString()))
     { if (l.upToFirstOccurrenceOf ("=", false, false).trim().equalsIgnoreCase (key)) { out.add (key + " = " + v); done = true; } else if (l.isNotEmpty()) out.add (l); }
     if (! done) out.add (key + " = " + v);
     f.replaceWithText (out.joinIntoString ("\n") + "\n");
+    rebuildSettingsMap (f); settingsLoaded = true; settingsChecked = juce::Time::getMillisecondCounter();
 }
 
 // ------------------------------------------------------------------ parametros
