@@ -724,18 +724,22 @@ void TitMbEditor::timerCallback()
     auto pull = [] (juce::AbstractFifo& f, std::vector<float>& bl, std::vector<float>& br, titspec::StereoSpectrum& sp) {
         int s1, z1, s2, z2; f.prepareToRead (f.getNumReady(), s1, z1, s2, z2);
         for (int i = 0; i < z1; ++i) sp.push (bl[(size_t) (s1 + i)], br[(size_t) (s1 + i)]); for (int i = 0; i < z2; ++i) sp.push (bl[(size_t) (s2 + i)], br[(size_t) (s2 + i)]); f.finishedRead (z1 + z2); };
+    const int dbgT = TitMbProcessor::settingInt ("dbgTest", 0);   // PRUEBA: 32 sin analizador, 64 sin textos/botones, 128 sin redibujar
+    if ((dbgT & 32) == 0) {
     pull (proc.preFifo, proc.preBuf, proc.preBufR, specPre); pull (proc.postFifo, proc.postBuf, proc.postBufR, specPost);
     if (scView) { pull (proc.scFifo, proc.scBuf, proc.scBufR, specSc); specSc.update (17.f / 30.f); }
     else { int s1, z1, s2, z2; proc.scFifo.prepareToRead (proc.scFifo.getNumReady(), s1, z1, s2, z2); proc.scFifo.finishedRead (z1 + z2); }
     // misma caida que TIT METER con Release 1000 ms (17 dB/s)
     if (analyzerMode == 1 || analyzerMode == 3) specPre.update (17.f / 30.f);
     if (analyzerMode == 2 || analyzerMode == 3) specPost.update (17.f / 30.f);
+    }
     for (int s = 0; s < kMaxUserBands; ++s) grSmooth[s] += 0.35f * (proc.grDb[s].load() - grSmooth[s]);
     if (selected >= 0 && ! on (selected)) selectBand (-1);
     for (int o = 0; o < kMaxUserBands; ++o) if (multi[o] && ! on (o)) multi[o] = false;
     const float target = selected >= 0 ? 1.f : 0.f; const float old = panelAnim; panelAnim += (target - panelAnim) * 0.35f; if (std::abs (target - panelAnim) < 0.01f) panelAnim = target;
     if (panelAnim != old) layoutPanel();
     panel.setVisible (panelAnim > 0.01f); if (panel.isVisible() && selected >= 0) panel.refresh();
+    if ((dbgT & 64) == 0) {
     bSettings.setButtonText (tr ("Ajustes", "Settings")); lOut.setText (tr ("Salida", "Output"), juce::dontSendNotification);
     bAB.setButtonText (proc.currentAB() == 0 ? "A" : "B"); bUndo.setEnabled (proc.canUndo()); bRedo.setEnabled (proc.canRedo());
     bPreset.setButtonText (presetName.isNotEmpty() ? presetName : "Preset"); { juce::Font f (juce::FontOptions (13.f)); bPreset.setSize (juce::jlimit (50, 150, juce::GlyphArrangement::getStringWidthInt (f, bPreset.getButtonText()) + 18), 26); }
@@ -745,10 +749,11 @@ void TitMbEditor::timerCallback()
     { const int ph = (int) proc.getParam ("phase"); bPhase.setButtonText (ph == 1 ? tr ("Fase: lineal", "Phase: linear") : (ph == 3 ? tr ("Fase: dinamica", "Phase: dynamic") : tr ("Fase: minima", "Phase: minimum"))); }
     bSlope.setButtonText (tr ("Pendiente ", "Slope ") + juce::String ((double) proc.getParam ("slope"), 1) + " dB/oct");
     bScale.setButtonText (juce::String ((int) gScale) + " dB");
+    }
     bLook.setToggleState (proc.getParam ("lookon") > 0.5f, juce::dontSendNotification); bAuto.setToggleState (proc.getParam ("autogain") > 0.5f, juce::dontSendNotification);
     if (! sWet.isMouseButtonDown()) sWet.setValue (proc.getParam ("drywet"), juce::dontSendNotification);
     if (! sOut.isMouseButtonDown()) sOut.setValue (proc.getParam ("outgain"), juce::dontSendNotification);
-    repaint (dispArea().toNearestInt());
+    if ((dbgT & 128) == 0) repaint (dispArea().toNearestInt());
 }
 
 void TitMbEditor::resized()
