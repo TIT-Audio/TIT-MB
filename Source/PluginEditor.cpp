@@ -138,9 +138,13 @@ void ControlPanel::resized()
 // ============================================================== Editor
 TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p), panel (p, *this)
 {
-    setLookAndFeel (&look); setWantsKeyboardFocus (true);
-    setResizable (true, true); setResizeLimits (900, 540, 2600, 1500);
-    setSize (juce::jlimit (900, 2600, proc.editorWidth), juce::jlimit (540, 1500, proc.editorHeight));
+    // VERSION DE PRUEBA: interruptores en TITMB.settings (dbgTest = suma de: 1 abrir a 900x540 sin el tamaño guardado, 2 ventana de tamaño fijo,
+    // 4 sin imagen de fondo, 8 sin temporizador, 16 sin foco de teclado)
+    const int dbg = TitMbProcessor::settingInt ("dbgTest", 0);
+    setLookAndFeel (&look); setWantsKeyboardFocus ((dbg & 16) == 0);
+    if ((dbg & 2) == 0) { setResizable (true, true); setResizeLimits (900, 540, 2600, 1500); }
+    if (dbg & 1) setSize (900, 540);
+    else setSize (juce::jlimit (900, 2600, proc.editorWidth), juce::jlimit (540, 1500, proc.editorHeight));
     fftMode = TitMbProcessor::settingInt ("analyzerFft", 1) != 0; analyzerMode = TitMbProcessor::settingInt ("analyzerView", 3);
     reloadColours(); loadBackground();
 
@@ -176,13 +180,14 @@ TitMbEditor::TitMbEditor (TitMbProcessor& p) : AudioProcessorEditor (p), proc (p
     panel.onClose = [this] { selectBand (-1); };
     panel.onDelete = [this] { if (selected >= 0) deleteBand (selected); };
     panel.onLayoutChange = [this] { layoutPanel(); };
-    startTimerHz (30);
+    if ((dbg & 8) == 0) startTimerHz (30);
 }
 
 TitMbEditor::~TitMbEditor() { stopTimer(); setLookAndFeel (nullptr); proc.editorWidth = getWidth(); proc.editorHeight = getHeight(); }
 
 void TitMbEditor::loadBackground()
 {
+    if (TitMbProcessor::settingInt ("dbgTest", 0) & 4) { bg = juce::Image(); return; }
     const int v = TitMbProcessor::settingInt ("background", 1);
     bg = v == 1 ? juce::ImageCache::getFromMemory (BinaryData::bg_v1_jpg, BinaryData::bg_v1_jpgSize)
                 : juce::ImageCache::getFromMemory (BinaryData::bg_v2_jpg, BinaryData::bg_v2_jpgSize);
