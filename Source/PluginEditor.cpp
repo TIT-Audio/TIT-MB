@@ -716,7 +716,9 @@ void TitMbEditor::timerCallback()
 {
     const double sr = proc.sampleRate.load();
     if (sr != specSr) { specSr = sr; specPre.prepare (sr); specPost.prepare (sr); specSc.prepare (sr); }
-    auto pull = [] (juce::AbstractFifo& f, std::vector<float>& bl, std::vector<float>& br, titspec::StereoSpectrum& sp) {
+    auto pull = [this] (juce::AbstractFifo& f, std::vector<float>& bl, std::vector<float>& br, titspec::StereoSpectrum& sp) {
+        // si el host manda audio mas rapido que en tiempo real (p. ej. PluginDoctor), no procesar el atraso: solo lo ultimo (~3 ticks); si no, el temporizador bloquea la interfaz
+        const int maxKeep = juce::jmax (1024, (int) (specSr / 10.0)); const int skip = juce::jmax (0, f.getNumReady() - maxKeep); if (skip > 0) f.finishedRead (skip);
         int s1, z1, s2, z2; f.prepareToRead (f.getNumReady(), s1, z1, s2, z2);
         for (int i = 0; i < z1; ++i) sp.push (bl[(size_t) (s1 + i)], br[(size_t) (s1 + i)]); for (int i = 0; i < z2; ++i) sp.push (bl[(size_t) (s2 + i)], br[(size_t) (s2 + i)]); f.finishedRead (z1 + z2); };
     pull (proc.preFifo, proc.preBuf, proc.preBufR, specPre); pull (proc.postFifo, proc.postBuf, proc.postBufR, specPost);
