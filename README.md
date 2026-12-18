@@ -15,6 +15,7 @@ The button next to the oversampling selector cycles through the three modes; Set
 - Each edge has its own slope, from 24 to 96 dB/oct (continuous values).
 - Four kinds of dynamics per band: compress down, compress up, expand down, expand up. Threshold (-90 to 0 dB), range (0 to 30 dB), ratio (1:1 to infinity), knee (0 to 72 dB), attack, release, output (±30 dB) and lookahead (0 to 20 ms; the **Lookahead** switch turns it on for all bands and the latency is reported).
 - Per band: solo, mute, bypass, channels (stereo / L / R / Mid / Side), stereo link, internal or external sidechain, high-pass and low-pass filters on the detector, and **free sidechain** (the detector listens to another frequency). **Audition** plays the detection signal of a band.
+- The analyser only looks at the most recent audio when a host or analysis tool renders faster than real time, so the interface stays responsive.
 - Live gain curve over the analyser (FFT curve or RTA bars, input, output or both; the external sidechain can be shown next to the input). The dB scale of the graph goes from ±3 to ±36 and can grow by itself while you drag a range (off by default, set in Settings).
 - Global Dry/Wet (0 to 100 %), Autogain, output gain, oversampling off / x2 / x4 / x8, presets (save and load), startup preset, A/B, copy and paste between instances, undo and redo.
 - 64-bit internal processing. With no bands the plugin passes the signal through untouched.
